@@ -1,8 +1,12 @@
 import React from 'react';
 import {
+  AlertCircle,
   BarChart3,
+  Cloud,
+  CloudOff,
   Download,
   FilePlus2,
+  Loader2,
   PencilLine,
   Settings2,
   SlidersHorizontal,
@@ -10,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { ActiveTab, TournamentType } from '../types/budget';
+import type { SyncStatus } from '../lib/cloudSync';
 import { TOURNAMENT_META } from '../data/seedBudget';
 
 interface HeaderProps {
@@ -23,6 +28,8 @@ interface HeaderProps {
   activeTournament: TournamentType;
   activeTab: ActiveTab;
   unresolvedMismatches: number;
+  syncStatus: SyncStatus;
+  syncError?: string | null;
   onSelectTournament: (t: TournamentType) => void;
   onTabChange: (tab: ActiveTab) => void;
   onOpenNewBudget: () => void;
@@ -51,12 +58,53 @@ export const Header: React.FC<HeaderProps> = ({
   activeTournament,
   activeTab,
   unresolvedMismatches,
+  syncStatus,
+  syncError,
   onSelectTournament,
   onTabChange,
   onOpenNewBudget,
   onOpenImport,
   onOpenReport,
 }) => {
+  const renderSyncPill = () => {
+    if (syncStatus === 'synced') {
+      return (
+        <span
+          className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700"
+          title="Connected to Firebase Firestore — changes sync live for everyone!"
+        >
+          <Cloud className="h-3 w-3" /> Live Sync
+        </span>
+      );
+    }
+    if (syncStatus === 'saving' || syncStatus === 'connecting') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50/90 px-2.5 py-0.5 text-[11px] font-bold text-sky-700">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          {syncStatus === 'saving' ? 'Saving...' : 'Connecting...'}
+        </span>
+      );
+    }
+    if (syncStatus === 'error') {
+      return (
+        <span
+          className="inline-flex items-center gap-1 rounded-full border border-pink-200 bg-pink-50/90 px-2.5 py-0.5 text-[11px] font-bold text-pink-700"
+          title={syncError || 'Cloud sync error — check Firebase config or Firestore rules'}
+        >
+          <AlertCircle className="h-3 w-3" /> Sync Error
+        </span>
+      );
+    }
+    return (
+      <span
+        className="glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-slate-500"
+        title="Firebase credentials not configured yet — saving locally in this browser only"
+      >
+        <CloudOff className="h-3 w-3" /> Local Only
+      </span>
+    );
+  };
+
   return (
     <header className="glass-header sticky top-0 z-30 no-print">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -78,6 +126,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="glass-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
                   {currency} • {eventDays} Days
                 </span>
+                {renderSyncPill()}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                 <span className="font-semibold text-slate-800">{budgetTitle}</span>

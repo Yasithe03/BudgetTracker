@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import type {
   ActiveTab,
@@ -32,6 +32,12 @@ import {
   propagateSinglePreset,
   syncAllPresetsIntoState,
 } from './utils/presetSync';
+import {
+  pushStateToCloud,
+  subscribeToCloudBudget,
+  type SyncStatus,
+} from './lib/cloudSync';
+import { isFirebaseConfigured } from './lib/firebase';
 import { Header } from './components/Header';
 import { KpiStrip } from './components/KpiStrip';
 import { OverviewTab } from './components/OverviewTab';
@@ -86,13 +92,81 @@ export function App() {
   const [newBudgetOpen, setNewBudgetOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogOptions | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    isFirebaseConfigured ? 'connecting' : 'local'
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
 
+  const isRemoteUpdateRef = useRef(false);
+  const cloudReadyRef = useRef(false);
+  const latestStateRef = useRef(appState);
+  latestStateRef.current = appState;
+
+  // Persist locally in browser for instant startup & offline fallback
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
     } catch {
       // Ignore quota errors
     }
+  }, [appState]);
+
+  // Subscribe to real-time Firebase Firestore updates
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setSyncStatus('local');
+      return;
+    }
+
+    const unsubscribe = subscribeToCloudBudget(
+      (remoteState, isInitialEmpty) => {
+        cloudReadyRef.current = true;
+        if (isInitialEmpty) {
+          // Seed Firestore with our current local state on first connection
+          pushStateToCloud(latestStateRef.current).catch((err) => {
+            console.error('[Firebase Sync] Initial seed failed:', err);
+            setSyncStatus('error');
+            setSyncError(err?.message || 'Initial cloud save failed');
+          });
+          return;
+        }
+        isRemoteUpdateRef.current = true;
+        setAppState(syncAllPresetsIntoState(remoteState));
+      },
+      (status, errorMessage) => {
+        setSyncStatus(status);
+        setSyncError(errorMessage ?? null);
+      }
+    );
+
+    return () => {
+      unsubscribe?.();
+    };
+  }, []);
+
+  // Debounced push to Firestore whenever the user changes local state
+  useEffect(() => {
+    if (!isFirebaseConfigured || !cloudReadyRef.current) return;
+    if (isRemoteUpdateRef.current) {
+      isRemoteUpdateRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setSyncStatus('saving');
+      pushStateToCloud(appState)
+        .then(() => {
+          setSyncStatus('synced');
+          setSyncError(null);
+        })
+        .catch((err) => {
+          console.error('[Firebase Sync] Save error:', err);
+          setSyncStatus('error');
+          setSyncError(err?.message || 'Cloud save failed');
+        });
+    }, 450);
+
+    return () => window.clearTimeout(timer);
   }, [appState]);
 
   const showToast = (msg: string) => {
@@ -716,6 +790,8 @@ export function App() {
           activeTournament={appState.activeTournament}
           activeTab={activeTab}
           unresolvedMismatches={summary.unresolvedMismatchCount}
+          syncStatus={syncStatus}
+          syncError={syncError}
           onSelectTournament={handleSelectTournament}
           onTabChange={setActiveTab}
           onOpenNewBudget={() => setNewBudgetOpen(true)}
