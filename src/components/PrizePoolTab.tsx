@@ -617,13 +617,12 @@ export const PrizePoolTab: React.FC<PrizePoolTabProps> = ({
                           )}
                         </td>
                         <td className="px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             value={config.entries}
-                            onChange={(e) =>
+                            onValueChange={(val) =>
                               updateCategory(c.categoryKey, {
-                                entries: Math.max(0, Number(e.target.value) || 0),
+                                entries: Math.max(0, val),
                               })
                             }
                             className="font-num w-14 rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-right font-bold text-blue-600 outline-none focus:border-blue-400 focus:bg-white"
@@ -636,17 +635,13 @@ export const PrizePoolTab: React.FC<PrizePoolTabProps> = ({
                           {c.totalRevenue.toLocaleString()}
                         </td>
                         <td className="px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             max={100}
                             value={c.profitMarginPct}
-                            onChange={(e) =>
+                            onValueChange={(val) =>
                               updateCategory(c.categoryKey, {
-                                profitMarginOverride: Math.max(
-                                  0,
-                                  Math.min(100, Number(e.target.value) || 0)
-                                ),
+                                profitMarginOverride: Math.max(0, Math.min(100, val)),
                               })
                             }
                             className="font-num w-14 rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-right font-bold text-blue-600 outline-none focus:border-blue-400 focus:bg-white"

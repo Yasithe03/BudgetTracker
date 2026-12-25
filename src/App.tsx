@@ -26,6 +26,7 @@ import {
   calculatePrizeCategory,
   computeBudgetSummary,
 } from './utils/audit';
+import { propagateSinglePreset, syncAllPresetsIntoState } from './utils/presetSync';
 import { Header } from './components/Header';
 import { KpiStrip } from './components/KpiStrip';
 import { OverviewTab } from './components/OverviewTab';
@@ -43,7 +44,7 @@ const STORAGE_KEY = 'tournament-budget-planner-v2';
 function loadInitialAppState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialAppState();
+    if (!raw) return syncAllPresetsIntoState(createInitialAppState());
     const parsed = JSON.parse(raw) as AppState;
     if (
       parsed?.tournaments?.singles &&
@@ -52,7 +53,7 @@ function loadInitialAppState(): AppState {
       Array.isArray(parsed.incomeCategories) &&
       Array.isArray(parsed.expenseCategories)
     ) {
-      return {
+      const migrated: AppState = {
         ...parsed,
         presets: {
           sponsorshipTypes: parsed.presets?.sponsorshipTypes ?? [...DEFAULT_ADMIN_PRESETS.sponsorshipTypes],
@@ -63,11 +64,12 @@ function loadInitialAppState(): AppState {
         },
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       };
+      return syncAllPresetsIntoState(migrated);
     }
   } catch {
     // Fallback to initial seed state if storage is unreadable
   }
-  return createInitialAppState();
+  return syncAllPresetsIntoState(createInitialAppState());
 }
 
 export function App() {
@@ -543,9 +545,15 @@ export function App() {
         ...prev.presets,
         [listKey]: [...prev.presets[listKey], name],
       },
-      auditLogs: pushLog(prev, 'create', 'Admin Presets', `Added "${name}" to ${listKey}.`),
+      tournaments: propagateSinglePreset(prev.tournaments, listKey, name),
+      auditLogs: pushLog(
+        prev,
+        'create',
+        'Admin Presets',
+        `Added "${name}" to ${listKey} and synced it to all relevant sections & prize matrices.`
+      ),
     }));
-    showToast(`Added "${name}"!`);
+    showToast(`Added "${name}" everywhere it belongs!`);
   };
 
   const handleRemovePreset = (listKey: keyof AdminPresets, name: string) => {
