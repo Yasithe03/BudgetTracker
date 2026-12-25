@@ -108,7 +108,7 @@ export const SimulatorTab: React.FC<SimulatorTabProps> = ({
   return (
     <div className="space-y-5">
       {/* Presets Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 rounded-3xl glass-card p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <Sparkles className="h-3.5 w-3.5 text-teal-700" /> Quick Scenarios:
@@ -147,7 +147,7 @@ export const SimulatorTab: React.FC<SimulatorTabProps> = ({
         {/* Controls Column */}
         <div className="space-y-4 lg:col-span-5">
           {/* Revenue Levers */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="rounded-3xl glass-card p-5 shadow-xs">
             <h2 className="text-sm font-bold text-emerald-800">Income Growth Levers</h2>
             <p className="mb-4 text-xs text-slate-500">Test additional sponsors, entries, and merch uplift</p>
 
@@ -250,7 +250,7 @@ export const SimulatorTab: React.FC<SimulatorTabProps> = ({
           </div>
 
           {/* Cost Optimization Levers */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="rounded-3xl glass-card p-5 shadow-xs">
             <h2 className="text-sm font-bold text-rose-800">Expense Optimization Levers</h2>
             <p className="mb-4 text-xs text-slate-500">Model reductions in high-impact cost categories</p>
 

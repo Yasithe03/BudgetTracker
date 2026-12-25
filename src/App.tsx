@@ -2,365 +2,743 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import type {
   ActiveTab,
+  AppState,
+  AuditActionType,
   BudgetItem,
   BudgetState,
   ItemType,
   PrizePoolSettings,
   SimulatorState,
+  TournamentType,
 } from './types/budget';
 import {
+  TOURNAMENT_META,
   buildDefaultPrizeSettings,
+  createAuditEntry,
+  createBlankTournamentBudget,
   createDefaultSimulatorState,
-  createSeedBudgetState,
+  createInitialAppState,
 } from './data/seedBudget';
 import {
   auditLineItem,
   calculatePrizeCategory,
   computeBudgetSummary,
 } from './utils/audit';
-import { downloadTextFile, exportBudgetToCsv } from './utils/csv';
 import { Header } from './components/Header';
 import { KpiStrip } from './components/KpiStrip';
 import { OverviewTab } from './components/OverviewTab';
 import { LineItemEditor } from './components/LineItemEditor';
 import { PrizePoolTab } from './components/PrizePoolTab';
 import { SimulatorTab } from './components/SimulatorTab';
+import { AdminPanel } from './components/AdminPanel';
 import { ImportModal } from './components/ImportModal';
 import { ReportModal } from './components/ReportModal';
+import { NewBudgetModal } from './components/NewBudgetModal';
+import { ConfirmModal, type ConfirmDialogOptions } from './components/ConfirmModal';
 
-const STORAGE_KEY = 'tournament-budget-planner-v1';
+const STORAGE_KEY = 'tournament-budget-planner-v2';
 
-function loadInitialState(): BudgetState {
+function loadInitialAppState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedBudgetState();
-    const parsed = JSON.parse(raw) as BudgetState;
-    if (Array.isArray(parsed?.items) && parsed.items.length > 0 && parsed.prizeSettings) {
-      return parsed;
+    if (!raw) return createInitialAppState();
+    const parsed = JSON.parse(raw) as AppState;
+    if (
+      parsed?.tournaments?.singles &&
+      parsed?.tournaments?.doubles &&
+      parsed?.tournaments?.team &&
+      Array.isArray(parsed.incomeCategories) &&
+      Array.isArray(parsed.expenseCategories)
+    ) {
+      return {
+        ...parsed,
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      };
     }
   } catch {
-    // Fall back to seed data if storage is unavailable or corrupted
+    // Fallback to initial seed state if storage is unreadable
   }
-  return createSeedBudgetState();
+  return createInitialAppState();
 }
 
 export function App() {
-  const [state, setState] = useState<BudgetState>(loadInitialState);
+  const [appState, setAppState] = useState<AppState>(loadInitialAppState);
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [simulator, setSimulator] = useState<SimulatorState>(createDefaultSimulatorState);
   const [importOpen, setImportOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [newBudgetOpen, setNewBudgetOpen] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogOptions | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
     } catch {
-      // Ignore storage quota errors
+      // Ignore quota errors
     }
-  }, [state]);
+  }, [appState]);
 
   const showToast = (msg: string) => {
     setToast(msg);
     window.clearTimeout((window as unknown as { __btToast?: number }).__btToast);
     (window as unknown as { __btToast?: number }).__btToast = window.setTimeout(() => {
       setToast(null);
-    }, 3200);
+    }, 3400);
   };
 
-  const summary = useMemo(() => computeBudgetSummary(state.items), [state.items]);
+  const pushLog = (
+    prev: AppState,
+    action: AuditActionType,
+    section: string,
+    message: string,
+    tournament?: TournamentType
+  ) => [createAuditEntry(action, section, message, tournament), ...prev.auditLogs].slice(0, 500);
+
+  const activeTournament = appState.tournaments[appState.activeTournament];
+  const summary = useMemo(() => computeBudgetSummary(activeTournament.items), [activeTournament.items]);
 
   const calculatedPrizePoolTotal = useMemo(() => {
-    return state.prizeSettings.categories.reduce(
-      (sum, cat) => sum + calculatePrizeCategory(cat, state.prizeSettings).prizePool,
+    return activeTournament.prizeSettings.categories.reduce(
+      (sum, cat) => sum + calculatePrizeCategory(cat, activeTournament.prizeSettings).prizePool,
       0
     );
-  }, [state.prizeSettings]);
+  }, [activeTournament.prizeSettings]);
 
   const currentGiftsTotal = useMemo(
     () =>
-      state.items
+      activeTournament.items
         .filter((i) => i.type === 'expense' && i.category === 'Gifts & Others')
         .reduce((sum, i) => sum + i.total, 0),
-    [state.items]
+    [activeTournament.items]
   );
 
   const currentEntityFeesTotal = useMemo(
     () =>
-      state.items
+      activeTournament.items
         .filter((i) => i.type === 'income' && i.category === 'Entity Fees')
         .reduce((sum, i) => sum + i.total, 0),
-    [state.items]
+    [activeTournament.items]
   );
 
-  const handleUpdateMeta = (patch: Partial<Pick<BudgetState, 'title' | 'subtitle' | 'currency' | 'eventDays'>>) => {
-    setState((prev) => ({
-      ...prev,
-      ...patch,
-      lastUpdated: new Date().toISOString(),
-    }));
+  const reportBudgetState: BudgetState = useMemo(
+    () => ({
+      appName: appState.appName,
+      logoType: appState.logoType,
+      logoValue: appState.logoValue,
+      tournamentType: appState.activeTournament,
+      title: activeTournament.title,
+      subtitle: activeTournament.subtitle,
+      currency: appState.currency,
+      eventDays: appState.eventDays,
+      items: activeTournament.items,
+      prizeSettings: activeTournament.prizeSettings,
+      lastUpdated: activeTournament.lastUpdated,
+    }),
+    [appState, activeTournament]
+  );
+
+  const updateActiveTournament = (
+    updater: (prev: typeof activeTournament) => typeof activeTournament,
+    log?: { action: AuditActionType; section: string; message: string }
+  ) => {
+    setAppState((prev) => {
+      const t = prev.activeTournament;
+      const updated = updater(prev.tournaments[t]);
+      return {
+        ...prev,
+        tournaments: {
+          ...prev.tournaments,
+          [t]: { ...updated, lastUpdated: new Date().toISOString() },
+        },
+        auditLogs: log ? pushLog(prev, log.action, log.section, log.message, t) : prev.auditLogs,
+      };
+    });
   };
 
-  const handleUpdateItem = (id: string, patch: Partial<BudgetItem>) => {
-    setState((prev) => ({
+  // Switch between Singles / Doubles / Team
+  const handleSelectTournament = (t: TournamentType) => {
+    setAppState((prev) => ({
       ...prev,
-      items: prev.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-      lastUpdated: new Date().toISOString(),
+      activeTournament: t,
+    }));
+    setSimulator(createDefaultSimulatorState());
+    showToast(`Switched to ${TOURNAMENT_META[t].label}`);
+  };
+
+  // Rename active budget title with confirmation log
+  const handleUpdateBudgetTitle = (title: string) => {
+    updateActiveTournament(
+      (curr) => ({ ...curr, title }),
+      { action: 'update', section: 'Budget Name', message: `Renamed budget to "${title}".` }
+    );
+    showToast(`Saved new budget name: "${title}"`);
+  };
+
+  // Create budget from scratch for any of the 3 tournament types
+  const handleCreateNewBudget = (type: TournamentType, title: string, withStarterRows: boolean) => {
+    setConfirmDialog({
+      title: `Create new ${TOURNAMENT_META[type].shortLabel} budget?`,
+      message: `This will replace the current draft for ${TOURNAMENT_META[type].label} with "${title}" (${
+        withStarterRows ? 'starter template' : 'completely blank sheet'
+      }). Your other tournaments will stay safe.`,
+      confirmLabel: 'Yes, Create It',
+      tone: 'warning',
+      onConfirm: () => {
+        setAppState((prev) => ({
+          ...prev,
+          activeTournament: type,
+          tournaments: {
+            ...prev.tournaments,
+            [type]: createBlankTournamentBudget(type, withStarterRows, title),
+          },
+          auditLogs: pushLog(
+            prev,
+            'create',
+            'New Budget',
+            `Created "${title}" (${withStarterRows ? 'starter rows' : 'blank'}) for ${TOURNAMENT_META[type].label}.`,
+            type
+          ),
+        }));
+        setActiveTab('editor');
+        showToast(`Created new ${TOURNAMENT_META[type].shortLabel} budget!`);
+      },
+    });
+  };
+
+  // Line-Item Editor handlers
+  const handleUpdateItem = (id: string, patch: Partial<BudgetItem>) => {
+    updateActiveTournament((curr) => ({
+      ...curr,
+      items: curr.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
     }));
   };
 
   const handleAddItem = (type: ItemType, category: string) => {
-    setState((prev) => {
-      const siblings = prev.items.filter((i) => i.type === type && i.category === category);
-      const nextCode = siblings.length > 0 ? Math.max(...siblings.map((s) => s.code)) + 1 : 1;
-      const newItem: BudgetItem = {
-        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        type,
-        category,
-        code: nextCode,
-        description: 'New line item',
-        units: 1,
-        unitPrice: 0,
-        total: 0,
-        remarks: '',
-      };
-      const idx = prev.items.map((i) => i.type === type && i.category === category).lastIndexOf(true);
-      const nextItems = [...prev.items];
-      if (idx >= 0) nextItems.splice(idx + 1, 0, newItem);
-      else nextItems.push(newItem);
-      return { ...prev, items: nextItems, lastUpdated: new Date().toISOString() };
-    });
+    updateActiveTournament(
+      (curr) => {
+        const siblings = curr.items.filter((i) => i.type === type && i.category === category);
+        const nextCode = siblings.length > 0 ? Math.max(...siblings.map((s) => s.code)) + 1 : 1;
+        const newItem: BudgetItem = {
+          id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          type,
+          category,
+          code: nextCode,
+          description: 'New item',
+          units: 1,
+          unitPrice: 0,
+          total: 0,
+          remarks: '',
+        };
+        const idx = curr.items.map((i) => i.type === type && i.category === category).lastIndexOf(true);
+        const nextItems = [...curr.items];
+        if (idx >= 0) nextItems.splice(idx + 1, 0, newItem);
+        else nextItems.push(newItem);
+        return { ...curr, items: nextItems };
+      },
+      { action: 'create', section: category, message: `Added a new ${type} item under "${category}".` }
+    );
     showToast(`Added new item under ${category}`);
   };
 
   const handleDeleteItem = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      items: prev.items.filter((i) => i.id !== id),
-      lastUpdated: new Date().toISOString(),
-    }));
+    const target = activeTournament.items.find((i) => i.id === id);
+    if (!target) return;
+    setConfirmDialog({
+      title: 'Delete this item?',
+      message: `Are you sure you want to delete "${target.description}" from ${target.category}?`,
+      confirmLabel: 'Yes, Delete',
+      tone: 'danger',
+      onConfirm: () => {
+        updateActiveTournament(
+          (curr) => ({
+            ...curr,
+            items: curr.items.filter((i) => i.id !== id),
+          }),
+          {
+            action: 'delete',
+            section: target.category,
+            message: `Deleted "${target.description}" (${appState.currency} ${target.total.toLocaleString()}).`,
+          }
+        );
+        showToast(`Deleted "${target.description}"`);
+      },
+    });
+  };
+
+  const handleClearSection = (type: ItemType, category: string) => {
+    const count = activeTournament.items.filter((i) => i.type === type && i.category === category).length;
+    setConfirmDialog({
+      title: `Clear "${category}" section?`,
+      message: `This will remove all ${count} item${count === 1 ? '' : 's'} inside ${category} for ${activeTournament.label}.`,
+      confirmLabel: 'Yes, Clear Section',
+      tone: 'danger',
+      onConfirm: () => {
+        updateActiveTournament(
+          (curr) => ({
+            ...curr,
+            items: curr.items.filter((i) => !(i.type === type && i.category === category)),
+          }),
+          {
+            action: 'clear',
+            section: category,
+            message: `Cleared all ${count} item(s) in section "${category}".`,
+          }
+        );
+        showToast(`Cleared "${category}" section`);
+      },
+    });
+  };
+
+  const handleClearAllActive = () => {
+    setConfirmDialog({
+      title: `Clear ALL data in ${activeTournament.label}?`,
+      message: `This will delete all ${activeTournament.items.length} Money In & Money Out items in "${activeTournament.title}". Your other tournaments stay safe.`,
+      confirmLabel: 'Yes, Clear All Data',
+      tone: 'danger',
+      onConfirm: () => {
+        updateActiveTournament(
+          (curr) => ({
+            ...curr,
+            items: [],
+            prizeSettings: { ...curr.prizeSettings, categories: [] },
+          }),
+          {
+            action: 'clear',
+            section: 'Full Budget',
+            message: `Cleared all budget items in "${activeTournament.title}".`,
+          }
+        );
+        showToast(`Cleared all data in ${activeTournament.label}`);
+      },
+    });
   };
 
   const handleRecalculateAll = () => {
-    let fixed = 0;
-    setState((prev) => ({
-      ...prev,
-      items: prev.items.map((item) => {
-        const audit = auditLineItem(item);
-        if (audit.isMismatch && !item.manualOverride) {
-          fixed += 1;
-          return { ...item, total: audit.expectedTotal };
-        }
-        return item;
-      }),
-      lastUpdated: new Date().toISOString(),
-    }));
-    showToast(`Recalculated ${fixed} formula mismatch${fixed === 1 ? '' : 'es'}.`);
+    setConfirmDialog({
+      title: 'Fix all math mismatches?',
+      message: 'This will recalculate Total = Units × Unit Price for every row that is not locked as a Manual Override.',
+      confirmLabel: 'Yes, Fix All',
+      tone: 'info',
+      onConfirm: () => {
+        let fixed = 0;
+        updateActiveTournament(
+          (curr) => ({
+            ...curr,
+            items: curr.items.map((item) => {
+              const audit = auditLineItem(item);
+              if (audit.isMismatch && !item.manualOverride) {
+                fixed += 1;
+                return { ...item, total: audit.expectedTotal };
+              }
+              return item;
+            }),
+          }),
+          { action: 'update', section: 'Math Audit', message: `Recalculated all non-locked math mismatches.` }
+        );
+        showToast(`Fixed ${fixed} math mismatch${fixed === 1 ? '' : 'es'}!`);
+      },
+    });
   };
 
+  // Prize Pool handlers
   const handleChangePrizeSettings = (prizeSettings: PrizePoolSettings) => {
-    setState((prev) => ({
-      ...prev,
-      prizeSettings,
-      lastUpdated: new Date().toISOString(),
-    }));
+    updateActiveTournament((curr) => ({ ...curr, prizeSettings }));
   };
 
   const handleSyncEntriesFromBudget = () => {
-    setState((prev) => {
-      const entityItems = prev.items.filter((i) => i.type === 'income' && i.category === 'Entity Fees');
-      const nextCategories = prev.prizeSettings.categories.map((cat) => {
-        const match = entityItems.find(
-          (i) => i.description.toLowerCase() === cat.categoryKey.toLowerCase()
-        );
-        if (!match) return cat;
+    updateActiveTournament(
+      (curr) => {
+        const entityItems = curr.items.filter((i) => i.type === 'income' && i.category === 'Entity Fees');
+        const nextCategories = entityItems.map((match) => {
+          const existing = curr.prizeSettings.categories.find(
+            (c) => c.categoryKey.toLowerCase() === match.description.toLowerCase()
+          );
+          return {
+            categoryKey: match.description,
+            entries: match.units,
+            entryFeeOverride: match.unitPrice,
+            profitMarginOverride: existing?.profitMarginOverride ?? null,
+            sharesOverride: existing?.sharesOverride ?? null,
+          };
+        });
         return {
-          ...cat,
-          entries: match.units,
-          entryFeeOverride: match.unitPrice,
+          ...curr,
+          prizeSettings: { ...curr.prizeSettings, categories: nextCategories },
         };
-      });
-      return {
-        ...prev,
-        prizeSettings: { ...prev.prizeSettings, categories: nextCategories },
-        lastUpdated: new Date().toISOString(),
-      };
-    });
-    showToast('Pulled latest entry counts & fees from the budget sheet.');
+      },
+      { action: 'sync', section: 'Prize Pool', message: 'Pulled latest entry counts and fees from budget sheet.' }
+    );
+    showToast('Pulled latest entries from the budget sheet!');
   };
 
   const handleApplyPrizesToBudget = () => {
-    setState((prev) => {
-      const calcMap = new Map(
-        prev.prizeSettings.categories.map((c) => [
-          c.categoryKey.toLowerCase(),
-          calculatePrizeCategory(c, prev.prizeSettings),
-        ])
-      );
-
-      const nextItems = prev.items.map((item) => {
-        const calc = calcMap.get(item.description.toLowerCase());
-        if (!calc) return item;
-
-        if (item.type === 'income' && item.category === 'Entity Fees') {
-          return {
-            ...item,
-            units: calc.entries,
-            unitPrice: calc.entryFee,
-            total: Math.round(calc.totalRevenue),
-            manualOverride: false,
-          };
-        }
-        if (item.type === 'expense' && item.category === 'Gifts & Others') {
-          const roundedPool = Math.round(calc.prizePool);
-          return {
-            ...item,
-            units: calc.entries > 0 ? 1 : 0,
-            unitPrice: roundedPool,
-            total: roundedPool,
-            remarks: `Synced from Prize Pool (${calc.profitMarginPct}% profit margin)`,
-            manualOverride: false,
-          };
-        }
-        return item;
-      });
-
-      return { ...prev, items: nextItems, lastUpdated: new Date().toISOString() };
+    setConfirmDialog({
+      title: 'Save prize pool calculations to budget?',
+      message: `This will update Entity Fees (Money In) and Gifts & Others (Money Out) in ${activeTournament.label} to match your Prize Pool calculator.`,
+      confirmLabel: 'Yes, Save to Sheet',
+      tone: 'success',
+      onConfirm: () => {
+        updateActiveTournament(
+          (curr) => {
+            const calcMap = new Map(
+              curr.prizeSettings.categories.map((c) => [
+                c.categoryKey.toLowerCase(),
+                calculatePrizeCategory(c, curr.prizeSettings),
+              ])
+            );
+            const nextItems = curr.items.map((item) => {
+              const calc = calcMap.get(item.description.toLowerCase());
+              if (!calc) return item;
+              if (item.type === 'income' && item.category === 'Entity Fees') {
+                return {
+                  ...item,
+                  units: calc.entries,
+                  unitPrice: calc.entryFee,
+                  total: Math.round(calc.totalRevenue),
+                  manualOverride: false,
+                };
+              }
+              if (item.type === 'expense' && item.category === 'Gifts & Others') {
+                const roundedPool = Math.round(calc.prizePool);
+                return {
+                  ...item,
+                  units: calc.entries > 0 ? 1 : 0,
+                  unitPrice: roundedPool,
+                  total: roundedPool,
+                  remarks: `Synced from Prize Pool (${calc.profitMarginPct}% profit margin)`,
+                  manualOverride: false,
+                };
+              }
+              return item;
+            });
+            return { ...curr, items: nextItems };
+          },
+          { action: 'sync', section: 'Prize Pool', message: 'Saved Entry Fees & Prize Pools to live budget sheet.' }
+        );
+        showToast('Saved Prize Pool values to the budget sheet!');
+      },
     });
-    showToast('Synced Entry Fees & Calculated Prize Pools to the live budget!');
   };
 
+  // Simulator commit with confirmation
   const handleCommitScenario = (simulatedItems: BudgetItem[]) => {
-    setState((prev) => ({
-      ...prev,
-      items: simulatedItems,
-      lastUpdated: new Date().toISOString(),
-    }));
-    setSimulator(createDefaultSimulatorState());
-    showToast('Applied simulated scenario to live budget!');
+    setConfirmDialog({
+      title: 'Save this What-If scenario?',
+      message: `This will update the live numbers for ${activeTournament.label} using your simulated sliders.`,
+      confirmLabel: 'Yes, Apply Changes',
+      tone: 'success',
+      onConfirm: () => {
+        updateActiveTournament(
+          (curr) => ({ ...curr, items: simulatedItems }),
+          { action: 'update', section: 'What-If Simulator', message: 'Applied simulated scenario to live budget.' }
+        );
+        setSimulator(createDefaultSimulatorState());
+        showToast('Applied What-If scenario to your budget!');
+      },
+    });
   };
 
+  // CSV Import
   const handleImportCsv = (items: BudgetItem[], title?: string) => {
-    setState((prev) => ({
-      ...prev,
-      title: title || prev.title,
-      items,
-      prizeSettings: buildDefaultPrizeSettings(items).categories.length > 0
-        ? buildDefaultPrizeSettings(items)
-        : prev.prizeSettings,
-      lastUpdated: new Date().toISOString(),
-    }));
-    showToast(`Imported ${items.length} line items successfully.`);
-  };
-
-  const handleQuickExportCsv = () => {
-    const csv = exportBudgetToCsv(state, true);
-    const slug = state.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-    downloadTextFile(`${slug || 'tournament-budget'}.csv`, csv);
-    showToast('Downloaded CSV with Formula Audit columns.');
-  };
-
-  const handleResetBaseline = () => {
-    const confirmed = window.confirm(
-      'Reset all edits and restore the baseline ANDBC 2026 (ATC 2026) budget dataset?'
+    updateActiveTournament(
+      (curr) => ({
+        ...curr,
+        title: title || curr.title,
+        items,
+        prizeSettings:
+          buildDefaultPrizeSettings(
+            items,
+            curr.prizeSettings.defaultProfitMarginPct,
+            curr.prizeSettings.defaultEntryFee
+          ).categories.length > 0
+            ? buildDefaultPrizeSettings(
+                items,
+                curr.prizeSettings.defaultProfitMarginPct,
+                curr.prizeSettings.defaultEntryFee
+              )
+            : curr.prizeSettings,
+      }),
+      { action: 'import', section: 'CSV Import', message: `Imported ${items.length} line items from CSV.` }
     );
-    if (!confirmed) return;
-    setState(createSeedBudgetState());
-    setSimulator(createDefaultSimulatorState());
-    showToast('Restored baseline ANDBC 2026 dataset.');
+    showToast(`Imported ${items.length} items!`);
+  };
+
+  // Admin Panel handlers
+  const handleSaveBranding = (patch: {
+    appName: string;
+    appSubtitle: string;
+    logoType: 'emoji' | 'image';
+    logoValue: string;
+    currency: string;
+    eventDays: number;
+  }) => {
+    setConfirmDialog({
+      title: 'Save app name & logo?',
+      message: `Update app branding to "${patch.appName}" (${patch.currency}, ${patch.eventDays} days)?`,
+      confirmLabel: 'Yes, Save',
+      tone: 'success',
+      onConfirm: () => {
+        setAppState((prev) => ({
+          ...prev,
+          ...patch,
+          auditLogs: pushLog(
+            prev,
+            'config',
+            'Admin Branding',
+            `Updated app name to "${patch.appName}", logo (${patch.logoType}), currency ${patch.currency}.`
+          ),
+        }));
+        showToast('Saved app name, logo & settings!');
+      },
+    });
+  };
+
+  const handleUpdateTournamentMargin = (
+    type: TournamentType,
+    marginPct: number,
+    defaultFee: number
+  ) => {
+    setAppState((prev) => ({
+      ...prev,
+      tournaments: {
+        ...prev.tournaments,
+        [type]: {
+          ...prev.tournaments[type],
+          prizeSettings: {
+            ...prev.tournaments[type].prizeSettings,
+            defaultProfitMarginPct: marginPct,
+            defaultEntryFee: defaultFee,
+          },
+          lastUpdated: new Date().toISOString(),
+        },
+      },
+      auditLogs: pushLog(
+        prev,
+        'config',
+        'Tournament Margins',
+        `Set ${TOURNAMENT_META[type].shortLabel} default profit margin to ${marginPct}% & default fee ${defaultFee}.`,
+        type
+      ),
+    }));
+  };
+
+  const handleAddCategory = (type: ItemType, name: string) => {
+    const key = type === 'income' ? 'incomeCategories' : 'expenseCategories';
+    if (appState[key].some((c) => c.toLowerCase() === name.toLowerCase())) {
+      showToast(`"${name}" already exists!`);
+      return;
+    }
+    setAppState((prev) => ({
+      ...prev,
+      [key]: [...prev[key], name],
+      auditLogs: pushLog(prev, 'create', 'Admin Categories', `Added new ${type} section "${name}".`),
+    }));
+    showToast(`Added "${name}" to ${type === 'income' ? 'Money In' : 'Money Out'} sections!`);
+  };
+
+  const handleRemoveCategory = (type: ItemType, name: string) => {
+    setConfirmDialog({
+      title: `Remove "${name}" section?`,
+      message: `This removes "${name}" from the dropdown list of ${type === 'income' ? 'Income' : 'Expense'} types. Existing line items remain safe.`,
+      confirmLabel: 'Yes, Remove',
+      tone: 'danger',
+      onConfirm: () => {
+        const key = type === 'income' ? 'incomeCategories' : 'expenseCategories';
+        setAppState((prev) => ({
+          ...prev,
+          [key]: prev[key].filter((c) => c !== name),
+          auditLogs: pushLog(prev, 'delete', 'Admin Categories', `Removed ${type} section "${name}".`),
+        }));
+        showToast(`Removed "${name}" section`);
+      },
+    });
+  };
+
+  const handleClearAuditLogs = () => {
+    setConfirmDialog({
+      title: 'Clear all audit logs?',
+      message: 'This will empty the activity history in the Admin Panel.',
+      confirmLabel: 'Yes, Clear Logs',
+      tone: 'danger',
+      onConfirm: () => {
+        setAppState((prev) => ({
+          ...prev,
+          auditLogs: [createAuditEntry('clear', 'Audit Logs', 'Cleared previous audit log history.')],
+        }));
+        showToast('Cleared audit logs');
+      },
+    });
+  };
+
+  const handleResetEntireApp = () => {
+    setConfirmDialog({
+      title: 'Reset the entire app to defaults?',
+      message:
+        'This restores the default app name, logo, all 3 tournaments (including the ANDBC 2026 baseline), categories, and logs.',
+      confirmLabel: 'Yes, Reset Everything',
+      tone: 'danger',
+      onConfirm: () => {
+        setAppState(createInitialAppState());
+        setSimulator(createDefaultSimulatorState());
+        setActiveTab('overview');
+        showToast('App reset to default settings!');
+      },
+    });
+  };
+
+  const handleExported = (format: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      auditLogs: pushLog(
+        prev,
+        'export',
+        'Export',
+        `Downloaded "${activeTournament.title}" as ${format}.`,
+        prev.activeTournament
+      ),
+    }));
+    showToast(`Downloaded ${format} report!`);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <Header
-        title={state.title}
-        subtitle={state.subtitle}
-        currency={state.currency}
-        eventDays={state.eventDays}
-        activeTab={activeTab}
-        unresolvedMismatches={summary.unresolvedMismatchCount}
-        onTabChange={setActiveTab}
-        onUpdateMeta={handleUpdateMeta}
-        onOpenImport={() => setImportOpen(true)}
-        onOpenReport={() => setReportOpen(true)}
-        onQuickExportCsv={handleQuickExportCsv}
-        onResetBaseline={handleResetBaseline}
+    <div className="relative min-h-screen overflow-x-clip text-slate-900">
+      {/* Liquid Glass Ambient Orbs (Green, Yellow, Pink, Blue) */}
+      <div className="liquid-orb -top-24 -left-24 h-80 w-80 bg-emerald-300" />
+      <div className="liquid-orb top-16 -right-24 h-96 w-96 bg-sky-300" />
+      <div className="liquid-orb bottom-12 left-1/4 h-72 w-72 bg-yellow-200" />
+      <div className="liquid-orb right-1/4 -bottom-24 h-80 w-80 bg-pink-300" />
+
+      <div className="relative z-10">
+        <Header
+          appName={appState.appName}
+          appSubtitle={appState.appSubtitle}
+          logoType={appState.logoType}
+          logoValue={appState.logoValue}
+          budgetTitle={activeTournament.title}
+          currency={appState.currency}
+          eventDays={appState.eventDays}
+          activeTournament={appState.activeTournament}
+          activeTab={activeTab}
+          unresolvedMismatches={summary.unresolvedMismatchCount}
+          onSelectTournament={handleSelectTournament}
+          onTabChange={setActiveTab}
+          onUpdateBudgetTitle={handleUpdateBudgetTitle}
+          onOpenNewBudget={() => setNewBudgetOpen(true)}
+          onOpenImport={() => setImportOpen(true)}
+          onOpenReport={() => setReportOpen(true)}
+        />
+
+        <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+          <KpiStrip summary={summary} currency={appState.currency} />
+
+          {activeTab === 'overview' && (
+            <OverviewTab
+              summary={summary}
+              currency={appState.currency}
+              calculatedPrizePoolTotal={calculatedPrizePoolTotal}
+              currentGiftsTotal={currentGiftsTotal}
+              onNavigate={setActiveTab}
+            />
+          )}
+
+          {activeTab === 'editor' && (
+            <LineItemEditor
+              items={activeTournament.items}
+              currency={appState.currency}
+              incomeCategories={appState.incomeCategories}
+              expenseCategories={appState.expenseCategories}
+              onUpdateItem={handleUpdateItem}
+              onAddItem={handleAddItem}
+              onDeleteItem={handleDeleteItem}
+              onClearSection={handleClearSection}
+              onClearAll={handleClearAllActive}
+              onRecalculateAll={handleRecalculateAll}
+            />
+          )}
+
+          {activeTab === 'prizes' && (
+            <PrizePoolTab
+              tournamentType={appState.activeTournament}
+              settings={activeTournament.prizeSettings}
+              currency={appState.currency}
+              currentGiftsTotal={currentGiftsTotal}
+              currentEntityFeesTotal={currentEntityFeesTotal}
+              onChangeSettings={handleChangePrizeSettings}
+              onSyncFromBudget={handleSyncEntriesFromBudget}
+              onApplyToBudget={handleApplyPrizesToBudget}
+            />
+          )}
+
+          {activeTab === 'simulator' && (
+            <SimulatorTab
+              baseItems={activeTournament.items}
+              baselineSummary={summary}
+              simulator={simulator}
+              currency={appState.currency}
+              onChangeSimulator={setSimulator}
+              onResetSimulator={() => setSimulator(createDefaultSimulatorState())}
+              onCommitScenario={handleCommitScenario}
+            />
+          )}
+
+          {activeTab === 'admin' && (
+            <AdminPanel
+              state={appState}
+              onSaveBranding={handleSaveBranding}
+              onUpdateTournamentMargin={handleUpdateTournamentMargin}
+              onOpenNewBudget={() => setNewBudgetOpen(true)}
+              onAddCategory={handleAddCategory}
+              onRemoveCategory={handleRemoveCategory}
+              onClearActiveTournament={handleClearAllActive}
+              onClearAuditLogs={handleClearAuditLogs}
+              onResetEntireApp={handleResetEntireApp}
+            />
+          )}
+        </main>
+
+        <footer className="mt-8 border-t border-white/70 bg-white/45 py-4 text-center text-[11px] font-medium text-slate-600 backdrop-blur no-print">
+          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-1 px-4 sm:flex-row sm:px-6 lg:px-8">
+            <span>
+              {appState.appName} • {TOURNAMENT_META[appState.activeTournament].label} • Auto-saved locally
+            </span>
+            <span>
+              Last updated:{' '}
+              {new Date(activeTournament.lastUpdated).toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </span>
+          </div>
+        </footer>
+      </div>
+
+      <NewBudgetModal
+        open={newBudgetOpen}
+        defaultTournament={appState.activeTournament}
+        onClose={() => setNewBudgetOpen(false)}
+        onCreate={handleCreateNewBudget}
       />
-
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        <KpiStrip summary={summary} currency={state.currency} />
-
-        {activeTab === 'overview' && (
-          <OverviewTab
-            summary={summary}
-            currency={state.currency}
-            calculatedPrizePoolTotal={calculatedPrizePoolTotal}
-            currentGiftsTotal={currentGiftsTotal}
-            onNavigate={setActiveTab}
-          />
-        )}
-
-        {activeTab === 'editor' && (
-          <LineItemEditor
-            items={state.items}
-            currency={state.currency}
-            onUpdateItem={handleUpdateItem}
-            onAddItem={handleAddItem}
-            onDeleteItem={handleDeleteItem}
-            onRecalculateAll={handleRecalculateAll}
-          />
-        )}
-
-        {activeTab === 'prizes' && (
-          <PrizePoolTab
-            settings={state.prizeSettings}
-            currency={state.currency}
-            currentGiftsTotal={currentGiftsTotal}
-            currentEntityFeesTotal={currentEntityFeesTotal}
-            onChangeSettings={handleChangePrizeSettings}
-            onSyncFromBudget={handleSyncEntriesFromBudget}
-            onApplyToBudget={handleApplyPrizesToBudget}
-          />
-        )}
-
-        {activeTab === 'simulator' && (
-          <SimulatorTab
-            baseItems={state.items}
-            baselineSummary={summary}
-            simulator={simulator}
-            currency={state.currency}
-            onChangeSimulator={setSimulator}
-            onResetSimulator={() => setSimulator(createDefaultSimulatorState())}
-            onCommitScenario={handleCommitScenario}
-          />
-        )}
-      </main>
-
-      <footer className="mt-8 border-t border-slate-200 bg-white py-4 text-center text-[11px] text-slate-500 no-print">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-1 px-4 sm:flex-row sm:px-6 lg:px-8">
-          <span>Tournament Budget Planner &amp; Simulator • Changes auto-saved locally in browser</span>
-          <span>
-            Last updated:{' '}
-            {new Date(state.lastUpdated).toLocaleTimeString('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
-          </span>
-        </div>
-      </footer>
 
       <ImportModal
         open={importOpen}
-        currency={state.currency}
+        currency={appState.currency}
         onClose={() => setImportOpen(false)}
         onImport={handleImportCsv}
       />
 
-      <ReportModal open={reportOpen} state={state} onClose={() => setReportOpen(false)} />
+      <ReportModal
+        open={reportOpen}
+        state={reportBudgetState}
+        onClose={() => setReportOpen(false)}
+        onExported={handleExported}
+      />
 
-      {/* Toast Notification */}
+      <ConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
+
+      {/* Friendly Toast Confirmation */}
       {toast && (
-        <div className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-xl border border-emerald-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg">
+        <div className="fixed right-5 bottom-5 z-[80] flex items-center gap-2 rounded-2xl border border-white/80 bg-slate-900/90 px-4 py-3 text-xs font-bold text-white shadow-xl backdrop-blur-md">
           <CheckCircle2 className="h-4 w-4 text-emerald-400" />
           <span>{toast}</span>
         </div>

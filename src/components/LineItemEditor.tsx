@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Calculator,
   CheckCircle2,
+  Eraser,
   Lock,
   Plus,
   Search,
@@ -16,29 +17,47 @@ import { formatCurrency } from '../utils/format';
 interface LineItemEditorProps {
   items: BudgetItem[];
   currency: string;
+  incomeCategories: string[];
+  expenseCategories: string[];
   onUpdateItem: (id: string, patch: Partial<BudgetItem>) => void;
   onAddItem: (type: ItemType, category: string) => void;
   onDeleteItem: (id: string) => void;
+  onClearSection: (type: ItemType, category: string) => void;
+  onClearAll: () => void;
   onRecalculateAll: () => void;
 }
 
 export const LineItemEditor: React.FC<LineItemEditorProps> = ({
   items,
   currency,
+  incomeCategories,
+  expenseCategories,
   onUpdateItem,
   onAddItem,
   onDeleteItem,
+  onClearSection,
+  onClearAll,
   onRecalculateAll,
 }) => {
   const [typeFilter, setTypeFilter] = useState<'all' | ItemType>('all');
   const [auditOnly, setAuditOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [newRowType, setNewRowType] = useState<ItemType>('income');
+  const [newRowCat, setNewRowCat] = useState<string>(incomeCategories[0] ?? 'Sponsorships');
 
   const allCategories = useMemo(() => {
-    const filtered = typeFilter === 'all' ? items : items.filter((i) => i.type === typeFilter);
-    return Array.from(new Set(filtered.map((i) => i.category)));
-  }, [items, typeFilter]);
+    const base =
+      typeFilter === 'income'
+        ? incomeCategories
+        : typeFilter === 'expense'
+          ? expenseCategories
+          : [...incomeCategories, ...expenseCategories];
+    const fromItems = items
+      .filter((i) => typeFilter === 'all' || i.type === typeFilter)
+      .map((i) => i.category);
+    return Array.from(new Set([...base, ...fromItems]));
+  }, [items, typeFilter, incomeCategories, expenseCategories]);
 
   const mismatchCount = useMemo(
     () => items.filter((i) => auditLineItem(i).isMismatch && !i.manualOverride).length,
@@ -75,12 +94,60 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
     return groups;
   }, [items, typeFilter, selectedCategory, auditOnly, search]);
 
+  const targetAddCategories = newRowType === 'income' ? incomeCategories : expenseCategories;
+
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+      {/* Quick Add Row Bar */}
+      <div className="glass-card flex flex-col gap-3 rounded-3xl p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+          <span className="text-xs font-extrabold text-slate-800">Add a New Line:</span>
+          <select
+            value={newRowType}
+            onChange={(e) => {
+              const t = e.target.value as ItemType;
+              setNewRowType(t);
+              setNewRowCat((t === 'income' ? incomeCategories[0] : expenseCategories[0]) ?? 'General');
+            }}
+            className="rounded-xl border border-white/90 bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-sky-400"
+          >
+            <option value="income">💚 Money In (Income)</option>
+            <option value="expense">🩷 Money Out (Expense)</option>
+          </select>
+          <select
+            value={newRowCat}
+            onChange={(e) => setNewRowCat(e.target.value)}
+            className="rounded-xl border border-white/90 bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-sky-400"
+          >
+            {targetAddCategories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => onAddItem(newRowType, newRowCat)}
+            className="glass-btn-primary inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-bold transition"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add Item
+          </button>
+        </div>
+
+        <button
+          id="btn-clear-all-budget"
+          onClick={onClearAll}
+          disabled={items.length === 0}
+          className="inline-flex w-fit items-center gap-1.5 rounded-2xl border border-pink-200 bg-pink-50/90 px-3.5 py-1.5 text-xs font-bold text-pink-700 transition hover:bg-pink-100 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <Eraser className="h-3.5 w-3.5" />
+          Clear All Budget Data
+        </button>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="glass-card flex flex-col gap-3 rounded-3xl p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-2xl border border-white/90 bg-white/55 p-0.5 text-xs font-bold">
             {(['all', 'income', 'expense'] as const).map((mode) => (
               <button
                 key={mode}
@@ -88,13 +155,13 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                   setTypeFilter(mode);
                   setSelectedCategory('all');
                 }}
-                className={`rounded-md px-3 py-1.5 capitalize transition ${
+                className={`rounded-xl px-3 py-1.5 capitalize transition ${
                   typeFilter === mode
                     ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {mode}
+                {mode === 'all' ? 'All' : mode === 'income' ? 'Money In' : 'Money Out'}
               </button>
             ))}
           </div>
@@ -103,9 +170,9 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
             aria-label="Filter by category"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-teal-500"
+            className="rounded-xl border border-white/90 bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-sky-400"
           >
-            <option value="all">All Categories</option>
+            <option value="all">All Sections</option>
             {allCategories.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
@@ -116,16 +183,16 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
           <button
             id="btn-filter-audit"
             onClick={() => setAuditOnly((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
               auditOnly
-                ? 'border-amber-300 bg-amber-100 text-amber-900'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-amber-300 bg-amber-200/80 text-amber-950'
+                : 'border-white/90 bg-white/75 text-slate-700 hover:bg-white'
             }`}
           >
             <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-            Formula Audit Only
+            Check Math Only
             {mismatchCount > 0 && (
-              <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] text-white">
+              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] text-white">
                 {mismatchCount}
               </span>
             )}
@@ -134,92 +201,99 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 sm:w-56 sm:flex-none">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search items or remarks..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-teal-500 focus:bg-white"
+              placeholder="Search any item..."
+              className="w-full rounded-xl border border-white/90 bg-white/75 py-1.5 pr-3 pl-8 text-xs font-medium text-slate-800 outline-none focus:border-sky-400 focus:bg-white"
             />
           </div>
           {mismatchCount > 0 && (
             <button
               onClick={onRecalculateAll}
-              title="Recalculate all non-overridden rows where Total != Units × Unit Price"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-300 px-3 py-1.5 text-xs font-bold text-amber-950 transition hover:bg-amber-400"
             >
               <Calculator className="h-3.5 w-3.5" />
-              Fix All Formulas
+              Fix All Math
             </button>
           )}
         </div>
       </div>
 
-      {/* Inline Convention Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-blue-600" /> Blue values are editable inputs
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-amber-500" /> Formula mismatch (Total ≠ Units × Price)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-slate-400" /> Manual override locked
-          </span>
-        </div>
-        <span>Editing Units or Unit Price automatically updates Total unless locked as a manual override.</span>
+      {/* Friendly Legend */}
+      <div className="flex flex-wrap items-center gap-4 px-2 text-[11px] font-medium text-slate-600">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> Blue numbers = type to edit
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Yellow = math check needed (Total ≠ Units × Price)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Grey = locked manual amount
+        </span>
       </div>
 
-      {/* Grouped Category Tables */}
+      {/* Grouped Category Cards */}
       {grouped.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
-          No budget line items match your current filter.
+        <div className="glass-card rounded-3xl p-12 text-center">
+          <div className="text-4xl">📋</div>
+          <p className="mt-2 text-sm font-bold text-slate-800">No items here yet!</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Use the &ldquo;Add a New Line&rdquo; bar above to start adding Money In or Money Out items.
+          </p>
         </div>
       ) : (
         <div className="space-y-4">
           {grouped.map((group) => (
             <div
               key={`${group.type}-${group.category}`}
-              className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+              className="glass-card overflow-hidden rounded-3xl"
             >
-              {/* Category Header */}
+              {/* Category Header with Clear Section Button */}
               <div
-                className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 ${
+                className={`flex flex-wrap items-center justify-between gap-2 border-b border-white/80 px-4 py-3 ${
                   group.type === 'income'
-                    ? 'border-emerald-100 bg-emerald-50/60'
-                    : 'border-rose-100 bg-rose-50/50'
+                    ? 'bg-gradient-to-r from-emerald-100/80 via-white/60 to-sky-100/60'
+                    : 'bg-gradient-to-r from-pink-100/80 via-white/60 to-amber-100/60'
                 }`}
               >
                 <div className="flex items-center gap-2">
                   <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider uppercase ${
                       group.type === 'income'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-rose-100 text-rose-800'
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-pink-500 text-white'
                     }`}
                   >
-                    {group.type}
+                    {group.type === 'income' ? 'Money In' : 'Money Out'}
                   </span>
-                  <h3 className="text-sm font-bold text-slate-900">{group.category}</h3>
-                  <span className="text-[11px] text-slate-500">
+                  <h3 className="text-sm font-extrabold text-slate-900">{group.category}</h3>
+                  <span className="text-[11px] font-medium text-slate-500">
                     ({group.items.length} item{group.items.length !== 1 ? 's' : ''})
                   </span>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`font-num text-sm font-bold ${
-                      group.type === 'income' ? 'text-emerald-700' : 'text-rose-700'
+                    className={`font-num text-sm font-extrabold ${
+                      group.type === 'income' ? 'text-emerald-700' : 'text-pink-700'
                     }`}
                   >
                     {formatCurrency(group.subTotal, currency)}
                   </span>
                   <button
                     onClick={() => onAddItem(group.type, group.category)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:text-teal-700"
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/90 bg-white/85 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-white hover:text-emerald-700"
                   >
-                    <Plus className="h-3 w-3" /> Add Row
+                    <Plus className="h-3 w-3" /> Add
+                  </button>
+                  <button
+                    onClick={() => onClearSection(group.type, group.category)}
+                    title={`Clear all rows in ${group.category}`}
+                    className="inline-flex items-center gap-1 rounded-xl border border-pink-200 bg-pink-50/90 px-2.5 py-1 text-[11px] font-bold text-pink-700 transition hover:bg-pink-100"
+                  >
+                    <Eraser className="h-3 w-3" /> Clear Section
                   </button>
                 </div>
               </div>
@@ -228,25 +302,25 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[920px] border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase">
+                    <tr className="border-b border-slate-200/60 bg-white/40 text-[11px] font-bold text-slate-500 uppercase">
                       <th className="w-10 px-3 py-2 text-center">#</th>
-                      <th className="px-3 py-2">Description</th>
+                      <th className="px-3 py-2">Item Name</th>
                       <th className="w-24 px-3 py-2 text-right">Units</th>
                       <th className="w-32 px-3 py-2 text-right">Unit Price ({currency})</th>
                       <th className="w-36 px-3 py-2 text-right">Total ({currency})</th>
-                      <th className="w-64 px-3 py-2">Formula Audit</th>
-                      <th className="px-3 py-2">Remarks</th>
+                      <th className="w-64 px-3 py-2">Math Check</th>
+                      <th className="px-3 py-2">Note</th>
                       <th className="w-10 px-2 py-2" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-white/70">
                     {group.items.map((item) => {
                       const audit = auditLineItem(item);
                       return (
                         <tr
                           key={item.id}
-                          className={`transition hover:bg-slate-50/80 ${
-                            audit.isMismatch && !item.manualOverride ? 'bg-amber-50/40' : ''
+                          className={`transition hover:bg-white/60 ${
+                            audit.isMismatch && !item.manualOverride ? 'bg-amber-100/45' : ''
                           }`}
                         >
                           <td className="px-3 py-2 text-center font-num text-slate-400">
@@ -257,7 +331,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                               type="text"
                               value={item.description}
                               onChange={(e) => onUpdateItem(item.id, { description: e.target.value })}
-                              className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 font-medium text-slate-800 outline-none hover:border-slate-200 focus:border-blue-400 focus:bg-white"
+                              className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-1 font-semibold text-slate-800 outline-none hover:border-white focus:border-sky-400 focus:bg-white"
                             />
                           </td>
                           <td className="px-2 py-1.5">
@@ -274,7 +348,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                                 }
                                 onUpdateItem(item.id, patch);
                               }}
-                              className="font-num w-full rounded border border-transparent bg-transparent px-2 py-1 text-right font-semibold text-blue-700 outline-none hover:border-slate-200 focus:border-blue-500 focus:bg-white"
+                              className="font-num w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-right font-bold text-blue-600 outline-none hover:border-white focus:border-blue-400 focus:bg-white"
                             />
                           </td>
                           <td className="px-2 py-1.5">
@@ -291,7 +365,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                                 }
                                 onUpdateItem(item.id, patch);
                               }}
-                              className="font-num w-full rounded border border-transparent bg-transparent px-2 py-1 text-right font-semibold text-blue-700 outline-none hover:border-slate-200 focus:border-blue-500 focus:bg-white"
+                              className="font-num w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-right font-bold text-blue-600 outline-none hover:border-white focus:border-blue-400 focus:bg-white"
                             />
                           </td>
                           <td className="px-2 py-1.5">
@@ -303,22 +377,22 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                               onChange={(e) =>
                                 onUpdateItem(item.id, { total: Number(e.target.value) || 0 })
                               }
-                              className="font-num w-full rounded border border-transparent bg-transparent px-2 py-1 text-right font-bold text-slate-900 outline-none hover:border-slate-200 focus:border-teal-500 focus:bg-white"
+                              className="font-num w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-right font-extrabold text-slate-900 outline-none hover:border-white focus:border-sky-400 focus:bg-white"
                             />
                           </td>
                           <td className="px-3 py-1.5">
                             {!audit.isMismatch ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                OK
+                                Looks Good
                               </span>
                             ) : (
                               <div className="flex flex-col gap-1">
                                 <span
-                                  className={`inline-flex w-fit items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  className={`inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[10px] font-bold ${
                                     item.manualOverride
-                                      ? 'bg-slate-200 text-slate-700'
-                                      : 'bg-amber-100 text-amber-900'
+                                      ? 'bg-slate-200/90 text-slate-700'
+                                      : 'bg-amber-200/90 text-amber-950'
                                   }`}
                                 >
                                   {item.manualOverride ? (
@@ -326,7 +400,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                                   ) : (
                                     <AlertTriangle className="h-2.5 w-2.5" />
                                   )}
-                                  {item.manualOverride ? 'Manual Override' : 'Formula Mismatch'}
+                                  {item.manualOverride ? 'Manual Override' : 'Check Math'}
                                   <span className="font-num font-normal opacity-80">
                                     (Exp: {audit.expectedTotal.toLocaleString()})
                                   </span>
@@ -339,7 +413,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                                         manualOverride: false,
                                       })
                                     }
-                                    className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-teal-800"
+                                    className="rounded-lg bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white transition hover:bg-emerald-600"
                                   >
                                     Recalc ({audit.expectedTotal.toLocaleString()})
                                   </button>
@@ -349,7 +423,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                                         manualOverride: !item.manualOverride,
                                       })
                                     }
-                                    className="inline-flex items-center gap-0.5 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 transition hover:bg-slate-100"
+                                    className="inline-flex items-center gap-0.5 rounded-lg border border-slate-300 bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-slate-700 transition hover:bg-white"
                                   >
                                     {item.manualOverride ? (
                                       <>
@@ -357,7 +431,7 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                                       </>
                                     ) : (
                                       <>
-                                        <Lock className="h-2.5 w-2.5" /> Keep Override
+                                        <Lock className="h-2.5 w-2.5" /> Keep Manual
                                       </>
                                     )}
                                   </button>
@@ -369,16 +443,16 @@ export const LineItemEditor: React.FC<LineItemEditorProps> = ({
                             <input
                               type="text"
                               value={item.remarks}
-                              placeholder="Add note..."
+                              placeholder="Add a note..."
                               onChange={(e) => onUpdateItem(item.id, { remarks: e.target.value })}
-                              className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-[11px] text-slate-600 outline-none placeholder:text-slate-300 hover:border-slate-200 focus:border-teal-400 focus:bg-white"
+                              className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-[11px] text-slate-600 outline-none placeholder:text-slate-400 hover:border-white focus:border-sky-400 focus:bg-white"
                             />
                           </td>
                           <td className="px-2 py-1.5 text-center">
                             <button
                               onClick={() => onDeleteItem(item.id)}
-                              title="Delete row"
-                              className="rounded p-1 text-slate-300 transition hover:bg-rose-50 hover:text-rose-600"
+                              title="Delete item"
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-pink-100 hover:text-pink-600"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>

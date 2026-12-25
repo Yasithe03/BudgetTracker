@@ -1,5 +1,7 @@
 export type ItemType = 'income' | 'expense';
 
+export type TournamentType = 'singles' | 'doubles' | 'team';
+
 export interface BudgetItem {
   id: string;
   type: ItemType;
@@ -30,7 +32,7 @@ export interface PrizeCategoryConfig {
   entryFeeOverride: number | null;
   /** null means use global defaultProfitMarginPct */
   profitMarginOverride: number | null;
-  /** null means use global shares */
+  /** null means use default group shares (U9/U11 or Other) */
   sharesOverride: PrizeShare[] | null;
 }
 
@@ -38,7 +40,10 @@ export interface PrizePoolSettings {
   defaultEntryFee: number;
   /** Percentage of entry revenue reserved as profit (remaining goes to prize pool) */
   defaultProfitMarginPct: number;
+  /** Prize distribution for Under 9 and Under 11 categories */
   defaultShares: PrizeShare[];
+  /** Prize distribution for all other categories (Under 13+, Open, Over 30/40/50, Team) */
+  otherShares: PrizeShare[];
   categories: PrizeCategoryConfig[];
 }
 
@@ -53,7 +58,55 @@ export interface SimulatorState {
   otherExpensesReductionPct: number;
 }
 
+export interface TournamentBudget {
+  type: TournamentType;
+  label: string;
+  title: string;
+  subtitle: string;
+  items: BudgetItem[];
+  prizeSettings: PrizePoolSettings;
+  lastUpdated: string;
+}
+
+export type AuditActionType =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'clear'
+  | 'config'
+  | 'import'
+  | 'export'
+  | 'sync';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  action: AuditActionType;
+  section: string;
+  tournament?: TournamentType;
+  message: string;
+}
+
+export interface AppState {
+  appName: string;
+  appSubtitle: string;
+  logoType: 'emoji' | 'image';
+  logoValue: string;
+  currency: string;
+  eventDays: number;
+  activeTournament: TournamentType;
+  incomeCategories: string[];
+  expenseCategories: string[];
+  tournaments: Record<TournamentType, TournamentBudget>;
+  auditLogs: AuditLogEntry[];
+}
+
+/** Legacy shape used by CSV/Report helpers for a single tournament budget */
 export interface BudgetState {
+  appName?: string;
+  logoType?: 'emoji' | 'image';
+  logoValue?: string;
+  tournamentType?: TournamentType;
   title: string;
   subtitle: string;
   currency: string;
@@ -82,4 +135,4 @@ export interface BudgetSummary {
   expenseByCategory: { name: string; total: number }[];
 }
 
-export type ActiveTab = 'overview' | 'editor' | 'prizes' | 'simulator';
+export type ActiveTab = 'overview' | 'editor' | 'prizes' | 'simulator' | 'admin';

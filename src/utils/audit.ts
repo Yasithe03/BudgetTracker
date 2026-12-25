@@ -167,7 +167,16 @@ export function calculatePrizeCategory(
 ): CalculatedPrizeCategory {
   const entryFee = cat.entryFeeOverride ?? settings.defaultEntryFee;
   const profitMarginPct = cat.profitMarginOverride ?? settings.defaultProfitMarginPct;
-  const activeShares = cat.sharesOverride ?? settings.defaultShares;
+  const lower = cat.categoryKey.toLowerCase();
+  const isU9Or11 =
+    lower.includes('under 09') ||
+    lower.includes('under 9') ||
+    lower.includes('u09') ||
+    lower.includes('u9') ||
+    lower.includes('under 11') ||
+    lower.includes('u11');
+  const activeShares =
+    cat.sharesOverride ?? (isU9Or11 ? settings.defaultShares : (settings.otherShares ?? settings.defaultShares));
 
   const totalRevenue = cat.entries * entryFee;
   const profitReserved = totalRevenue * (profitMarginPct / 100);

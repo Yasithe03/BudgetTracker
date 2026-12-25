@@ -1,12 +1,21 @@
-import type { BudgetItem, BudgetState, PrizePoolSettings, SimulatorState } from '../types/budget';
+import type {
+  AppState,
+  AuditLogEntry,
+  BudgetItem,
+  PrizeShare,
+  PrizePoolSettings,
+  SimulatorState,
+  TournamentBudget,
+  TournamentType,
+} from '../types/budget';
 
-export const INCOME_CATEGORIES = [
+export const DEFAULT_INCOME_CATEGORIES = [
   'Sponsorships',
   'Entity Fees',
   'Merchandise',
-] as const;
+];
 
-export const EXPENSE_CATEGORIES = [
+export const DEFAULT_EXPENSE_CATEGORIES = [
   'Venue (Badminton Courts)',
   'Meals (Lunch & Tea)',
   'Refreshments',
@@ -16,31 +25,91 @@ export const EXPENSE_CATEGORIES = [
   'Awards & Certificates',
   'Gifts & Others',
   'Other Expenses',
-] as const;
-
-export const DEFAULT_PRIZE_SHARES = [
-  {
-    id: 'champions',
-    label: '2 Champions',
-    countLabel: '1st Place (Pair)',
-    sharePct: 40,
-    note: 'No finals played (Share total)',
-  },
-  {
-    id: 'runners-up',
-    label: '2 Runners-up',
-    countLabel: '2nd Place (Pair)',
-    sharePct: 30,
-    note: 'Semi-final losers (Share total)',
-  },
-  {
-    id: 'second-runners-up',
-    label: '4 Second Runners-up',
-    countLabel: '3rd Place (2 Pairs)',
-    sharePct: 30,
-    note: 'Quarter-final losers (Share total)',
-  },
 ];
+
+export const LOGO_PRESETS = ['🏸', '🏆', '🥇', '🎯', '🌟', '💎', '🎪', '🛡️'];
+
+export const TOURNAMENT_META: Record<
+  TournamentType,
+  { label: string; shortLabel: string; emoji: string; description: string; defaultMargin: number; defaultFee: number }
+> = {
+  singles: {
+    label: 'Singles Tournament',
+    shortLabel: 'Singles',
+    emoji: '🎯',
+    description: '1 vs 1 individual player matches across age groups',
+    defaultMargin: 50,
+    defaultFee: 2000,
+  },
+  doubles: {
+    label: 'Doubles Tournament',
+    shortLabel: 'Doubles',
+    emoji: '🏸',
+    description: '2 vs 2 pairs tournament (includes ANDBC 2026 baseline)',
+    defaultMargin: 50,
+    defaultFee: 3500,
+  },
+  team: {
+    label: 'Team Tournament',
+    shortLabel: 'Team',
+    emoji: '🏆',
+    description: 'Club & school squad championships',
+    defaultMargin: 45,
+    defaultFee: 10000,
+  },
+};
+
+export function createStandardPrizeShares(): PrizeShare[] {
+  return [
+    {
+      id: 'champions',
+      label: '2 Champions',
+      countLabel: '1st Place (2 winners)',
+      sharePct: 40,
+      note: 'Share total prize allocation',
+    },
+    {
+      id: 'runners-up',
+      label: '2 Runners-up',
+      countLabel: '2nd Place (2 runners-up)',
+      sharePct: 30,
+      note: 'Semi-final losers (Share total)',
+    },
+    {
+      id: 'second-runners-up',
+      label: '4 Second Runners-up',
+      countLabel: '3rd Place (4 second runners-up)',
+      sharePct: 30,
+      note: 'Quarter-final losers (Share total)',
+    },
+  ];
+}
+
+export function createOtherCategoriesPrizeShares(): PrizeShare[] {
+  return [
+    {
+      id: 'champions',
+      label: '1 Champion',
+      countLabel: '1st Place (1 winner)',
+      sharePct: 40,
+      note: 'Finals winner',
+    },
+    {
+      id: 'runners-up',
+      label: '1 Runner-up',
+      countLabel: '2nd Place (1 runner-up)',
+      sharePct: 30,
+      note: 'Finals runner-up',
+    },
+    {
+      id: 'second-runners-up',
+      label: '2 Second Runners-up',
+      countLabel: '3rd Place (2 second runners-up)',
+      sharePct: 30,
+      note: 'Semi-final losers (Share total)',
+    },
+  ];
+}
 
 export const SEED_ITEMS: BudgetItem[] = [
   // INCOME 1: Sponsorships (Sub Total: 172,000.00)
@@ -149,12 +218,29 @@ export const SEED_ITEMS: BudgetItem[] = [
   { id: 'exp-oth-7', type: 'expense', category: 'Other Expenses', code: 7, description: 'Activities', units: 1, unitPrice: 20000, total: 20000, remarks: '' },
 ];
 
-export function buildDefaultPrizeSettings(items: BudgetItem[] = SEED_ITEMS): PrizePoolSettings {
+export function isUnder9Or11(categoryKey: string): boolean {
+  const lower = categoryKey.toLowerCase();
+  return (
+    lower.includes('under 09') ||
+    lower.includes('under 9') ||
+    lower.includes('u09') ||
+    lower.includes('u9') ||
+    lower.includes('under 11') ||
+    lower.includes('u11')
+  );
+}
+
+export function buildDefaultPrizeSettings(
+  items: BudgetItem[] = SEED_ITEMS,
+  defaultProfitMarginPct = 50,
+  defaultEntryFee = 3500
+): PrizePoolSettings {
   const entityItems = items.filter((i) => i.type === 'income' && i.category === 'Entity Fees');
   return {
-    defaultEntryFee: 3500,
-    defaultProfitMarginPct: 50,
-    defaultShares: DEFAULT_PRIZE_SHARES.map((s) => ({ ...s })),
+    defaultEntryFee,
+    defaultProfitMarginPct,
+    defaultShares: createStandardPrizeShares(),
+    otherShares: createOtherCategoriesPrizeShares(),
     categories: entityItems.map((item) => ({
       categoryKey: item.description,
       entries: item.units,
@@ -165,16 +251,158 @@ export function buildDefaultPrizeSettings(items: BudgetItem[] = SEED_ITEMS): Pri
   };
 }
 
-export function createSeedBudgetState(): BudgetState {
-  const items = SEED_ITEMS.map((item) => ({ ...item }));
+export function createStarterItemsForTournament(type: TournamentType): BudgetItem[] {
+  const stamp = Date.now();
+  if (type === 'singles') {
+    const categories = [
+      'Under 09 Boys',
+      'Under 09 Girls',
+      'Under 11 Boys',
+      'Under 11 Girls',
+      'Under 13 Boys',
+      'Under 13 Girls',
+      'Under 15 Boys',
+      'Under 15 Girls',
+      'Open Mens',
+      'Open Womens',
+    ];
+    return [
+      { id: `sg-sp-1-${stamp}`, type: 'income', category: 'Sponsorships', code: 1, description: 'Gold Sponsor', units: 0, unitPrice: 100000, total: 0, remarks: '' },
+      { id: `sg-sp-2-${stamp}`, type: 'income', category: 'Sponsorships', code: 2, description: 'Banner Sponsor', units: 0, unitPrice: 10000, total: 0, remarks: '' },
+      ...categories.map((name, idx) => ({
+        id: `sg-en-${idx + 1}-${stamp}`,
+        type: 'income' as const,
+        category: 'Entity Fees',
+        code: idx + 1,
+        description: name,
+        units: 0,
+        unitPrice: idx < 4 ? 1500 : 2500,
+        total: 0,
+        remarks: 'Per player entry',
+      })),
+      { id: `sg-vn-1-${stamp}`, type: 'expense', category: 'Venue (Badminton Courts)', code: 1, description: 'Indoor Stadium', units: 0, unitPrice: 20000, total: 0, remarks: '' },
+      { id: `sg-of-1-${stamp}`, type: 'expense', category: 'Tournament Officials', code: 1, description: 'Umpires', units: 0, unitPrice: 4000, total: 0, remarks: '' },
+      ...categories.map((name, idx) => ({
+        id: `sg-gf-${idx + 1}-${stamp}`,
+        type: 'expense' as const,
+        category: 'Gifts & Others',
+        code: idx + 1,
+        description: name,
+        units: 0,
+        unitPrice: 0,
+        total: 0,
+        remarks: '',
+      })),
+    ];
+  }
+
+  if (type === 'team') {
+    const categories = ['Junior Team (U15)', 'School Team (U19)', 'Open Club Team', 'Veterans Team'];
+    return [
+      { id: `tm-sp-1-${stamp}`, type: 'income', category: 'Sponsorships', code: 1, description: 'Title Sponsor', units: 0, unitPrice: 200000, total: 0, remarks: '' },
+      ...categories.map((name, idx) => ({
+        id: `tm-en-${idx + 1}-${stamp}`,
+        type: 'income' as const,
+        category: 'Entity Fees',
+        code: idx + 1,
+        description: name,
+        units: 0,
+        unitPrice: idx < 2 ? 8000 : 12000,
+        total: 0,
+        remarks: 'Per team entry',
+      })),
+      { id: `tm-vn-1-${stamp}`, type: 'expense', category: 'Venue (Badminton Courts)', code: 1, description: 'Indoor Stadium', units: 0, unitPrice: 25000, total: 0, remarks: '' },
+      { id: `tm-of-1-${stamp}`, type: 'expense', category: 'Tournament Officials', code: 1, description: 'Referee & Umpires', units: 0, unitPrice: 5000, total: 0, remarks: '' },
+      ...categories.map((name, idx) => ({
+        id: `tm-gf-${idx + 1}-${stamp}`,
+        type: 'expense' as const,
+        category: 'Gifts & Others',
+        code: idx + 1,
+        description: name,
+        units: 0,
+        unitPrice: 0,
+        total: 0,
+        remarks: '',
+      })),
+    ];
+  }
+
+  // doubles starter (blank template)
+  return createStarterItemsForTournament('singles').map((i) => ({
+    ...i,
+    id: `db-${i.id}`,
+    unitPrice: i.category === 'Entity Fees' ? 3500 : i.unitPrice,
+    remarks: i.category === 'Entity Fees' ? 'Per pair entry' : i.remarks,
+  }));
+}
+
+export function createBlankTournamentBudget(
+  type: TournamentType,
+  withStarterRows: boolean,
+  customTitle?: string
+): TournamentBudget {
+  const meta = TOURNAMENT_META[type];
+  const items = withStarterRows ? createStarterItemsForTournament(type) : [];
   return {
-    title: 'Budget Draft - ATC 2026',
-    subtitle: 'ANDBC 2026 Estimated Tournament Budget',
+    type,
+    label: meta.label,
+    title: customTitle?.trim() || `${meta.shortLabel} Tournament Budget`,
+    subtitle: withStarterRows ? 'Created from starter template' : 'Blank budget — start adding items',
+    items,
+    prizeSettings: buildDefaultPrizeSettings(items, meta.defaultMargin, meta.defaultFee),
+    lastUpdated: new Date().toISOString(),
+  };
+}
+
+export function createAuditEntry(
+  action: AuditLogEntry['action'],
+  section: string,
+  message: string,
+  tournament?: TournamentType
+): AuditLogEntry {
+  return {
+    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: new Date().toISOString(),
+    action,
+    section,
+    tournament,
+    message,
+  };
+}
+
+export function createInitialAppState(): AppState {
+  const doublesItems = SEED_ITEMS.map((item) => ({ ...item }));
+  return {
+    appName: 'Tournament Budget Planner',
+    appSubtitle: 'Plan Singles, Doubles & Team Budgets Easily',
+    logoType: 'emoji',
+    logoValue: '🏸',
     currency: 'LKR',
     eventDays: 3,
-    items,
-    prizeSettings: buildDefaultPrizeSettings(items),
-    lastUpdated: new Date().toISOString(),
+    activeTournament: 'doubles',
+    incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
+    expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
+    tournaments: {
+      singles: createBlankTournamentBudget('singles', true, 'Singles Tournament 2026'),
+      doubles: {
+        type: 'doubles',
+        label: 'Doubles Tournament',
+        title: 'Budget Draft - ATC 2026',
+        subtitle: 'ANDBC 2026 Estimated Tournament Budget',
+        items: doublesItems,
+        prizeSettings: buildDefaultPrizeSettings(doublesItems, 50, 3500),
+        lastUpdated: new Date().toISOString(),
+      },
+      team: createBlankTournamentBudget('team', true, 'Team Championship 2026'),
+    },
+    auditLogs: [
+      createAuditEntry(
+        'config',
+        'System',
+        'Initialized app with Singles, Doubles (ANDBC 2026 baseline), and Team tournaments.',
+        'doubles'
+      ),
+    ],
   };
 }
 
