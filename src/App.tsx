@@ -26,7 +26,12 @@ import {
   calculatePrizeCategory,
   computeBudgetSummary,
 } from './utils/audit';
-import { propagateSinglePreset, syncAllPresetsIntoState } from './utils/presetSync';
+import {
+  getPresetKeyForCategory,
+  normalizePresetName,
+  propagateSinglePreset,
+  syncAllPresetsIntoState,
+} from './utils/presetSync';
 import { Header } from './components/Header';
 import { KpiStrip } from './components/KpiStrip';
 import { OverviewTab } from './components/OverviewTab';
@@ -217,30 +222,67 @@ export function App() {
   };
 
   const handleAddItem = (type: ItemType, category: string, description = 'New item') => {
-    updateActiveTournament(
-      (curr) => {
-        const siblings = curr.items.filter((i) => i.type === type && i.category === category);
-        const nextCode = siblings.length > 0 ? Math.max(...siblings.map((s) => s.code)) + 1 : 1;
-        const newItem: BudgetItem = {
-          id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          type,
+    const trimmed = description.trim() || 'New item';
+    setAppState((prev) => {
+      const t = prev.activeTournament;
+      const curr = prev.tournaments[t];
+      const siblings = curr.items.filter((i) => i.type === type && i.category === category);
+      const nextCode = siblings.length > 0 ? Math.max(...siblings.map((s) => s.code)) + 1 : 1;
+      const newItem: BudgetItem = {
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type,
+        category,
+        code: nextCode,
+        description: trimmed,
+        units: 0,
+        unitPrice: 0,
+        total: 0,
+        remarks: '',
+      };
+      const idx = curr.items.map((i) => i.type === type && i.category === category).lastIndexOf(true);
+      const nextItems = [...curr.items];
+      if (idx >= 0) nextItems.splice(idx + 1, 0, newItem);
+      else nextItems.push(newItem);
+
+      let nextTournaments: typeof prev.tournaments = {
+        ...prev.tournaments,
+        [t]: { ...curr, items: nextItems, lastUpdated: new Date().toISOString() },
+      };
+
+      let nextPresets = prev.presets;
+      let addedToAdmin = false;
+      const presetKey = getPresetKeyForCategory(category, t);
+      if (presetKey && trimmed.toLowerCase() !== 'new item') {
+        const norm = normalizePresetName(trimmed);
+        const alreadyInList = prev.presets[presetKey].some(
+          (p) => normalizePresetName(p) === norm
+        );
+        if (!alreadyInList) {
+          nextPresets = {
+            ...prev.presets,
+            [presetKey]: [...prev.presets[presetKey], trimmed],
+          };
+          nextTournaments = propagateSinglePreset(nextTournaments, presetKey, trimmed);
+          addedToAdmin = true;
+        }
+      }
+
+      return {
+        ...prev,
+        presets: nextPresets,
+        tournaments: nextTournaments,
+        auditLogs: pushLog(
+          prev,
+          'create',
           category,
-          code: nextCode,
-          description,
-          units: 0,
-          unitPrice: 0,
-          total: 0,
-          remarks: '',
-        };
-        const idx = curr.items.map((i) => i.type === type && i.category === category).lastIndexOf(true);
-        const nextItems = [...curr.items];
-        if (idx >= 0) nextItems.splice(idx + 1, 0, newItem);
-        else nextItems.push(newItem);
-        return { ...curr, items: nextItems };
-      },
-      { action: 'create', section: category, message: `Added "${description}" under "${category}".` }
-    );
-    showToast(`Added "${description}" under ${category}`);
+          addedToAdmin
+            ? `Added "${trimmed}" under "${category}" and synced it to Admin Panel.`
+            : `Added "${trimmed}" under "${category}".`,
+          t
+        ),
+      };
+    });
+    showToast(`Added "${trimmed}" under ${category}`);
   };
 
   const handleDeleteItem = (id: string) => {

@@ -147,30 +147,80 @@ export function propagateSinglePreset(
 }
 
 /**
- * Ensures every preset in state.presets exists in all relevant sections & prize matrices
+ * Maps a budget section category name to its matching Admin Panel preset list key.
+ */
+export function getPresetKeyForCategory(
+  category: string,
+  tournamentType: TournamentType
+): keyof AdminPresets | null {
+  const lower = category.toLowerCase();
+  if (lower.includes('sponsor')) return 'sponsorshipTypes';
+  if (lower.includes('official')) return 'officialTypes';
+  if (lower.includes('venue') || lower.includes('court')) return 'venueTypes';
+  if (lower.includes('entity') || lower.includes('entry') || lower.includes('gift')) {
+    return tournamentType === 'team' ? 'teamTypes' : 'entityFeeTypes';
+  }
+  if (lower.includes('team')) return 'teamTypes';
+  return null;
+}
+
+/**
+ * Absorbs any custom items already added inside Money In / Out sections back into
+ * the corresponding Admin Panel preset list (so e.g. "Kandy Line" appears in Admin Panel).
+ */
+export function absorbItemsIntoPresets(state: AppState): AdminPresets {
+  const next: AdminPresets = {
+    sponsorshipTypes: [...state.presets.sponsorshipTypes],
+    officialTypes: [...state.presets.officialTypes],
+    venueTypes: [...state.presets.venueTypes],
+    entityFeeTypes: [...state.presets.entityFeeTypes],
+    teamTypes: [...state.presets.teamTypes],
+  };
+
+  for (const t of ['singles', 'doubles', 'team'] as const) {
+    for (const item of state.tournaments[t].items) {
+      const desc = item.description.trim();
+      if (!desc || desc.toLowerCase() === 'new item') continue;
+      const key = getPresetKeyForCategory(item.category, t);
+      if (!key) continue;
+      const norm = normalizePresetName(desc);
+      const exists = next[key].some((p) => normalizePresetName(p) === norm);
+      if (!exists) {
+        next[key].push(desc);
+      }
+    }
+  }
+
+  return next;
+}
+
+/**
+ * Ensures two-way sync between state.presets and all relevant sections & prize matrices
  * without overwriting or deleting any existing user numbers.
  */
 export function syncAllPresetsIntoState(state: AppState): AppState {
+  const presets = absorbItemsIntoPresets(state);
   let tournaments = state.tournaments;
 
-  for (const name of state.presets.entityFeeTypes) {
+  for (const name of presets.entityFeeTypes) {
     tournaments = propagateSinglePreset(tournaments, 'entityFeeTypes', name);
   }
-  for (const name of state.presets.teamTypes) {
+  for (const name of presets.teamTypes) {
     tournaments = propagateSinglePreset(tournaments, 'teamTypes', name);
   }
-  for (const name of state.presets.sponsorshipTypes) {
+  for (const name of presets.sponsorshipTypes) {
     tournaments = propagateSinglePreset(tournaments, 'sponsorshipTypes', name);
   }
-  for (const name of state.presets.officialTypes) {
+  for (const name of presets.officialTypes) {
     tournaments = propagateSinglePreset(tournaments, 'officialTypes', name);
   }
-  for (const name of state.presets.venueTypes) {
+  for (const name of presets.venueTypes) {
     tournaments = propagateSinglePreset(tournaments, 'venueTypes', name);
   }
 
   return {
     ...state,
+    presets,
     tournaments,
   };
 }
