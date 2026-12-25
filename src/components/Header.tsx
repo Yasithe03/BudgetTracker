@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   BarChart3,
-  Check,
   Download,
   FilePlus2,
   PencilLine,
@@ -26,7 +25,6 @@ interface HeaderProps {
   unresolvedMismatches: number;
   onSelectTournament: (t: TournamentType) => void;
   onTabChange: (tab: ActiveTab) => void;
-  onUpdateBudgetTitle: (title: string) => void;
   onOpenNewBudget: () => void;
   onOpenImport: () => void;
   onOpenReport: () => void;
@@ -55,22 +53,10 @@ export const Header: React.FC<HeaderProps> = ({
   unresolvedMismatches,
   onSelectTournament,
   onTabChange,
-  onUpdateBudgetTitle,
   onOpenNewBudget,
   onOpenImport,
   onOpenReport,
 }) => {
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [draftTitle, setDraftTitle] = useState(budgetTitle);
-
-  const commitTitle = () => {
-    const trimmed = draftTitle.trim();
-    if (trimmed && trimmed !== budgetTitle) {
-      onUpdateBudgetTitle(trimmed);
-    }
-    setEditingTitle(false);
-  };
-
   return (
     <header className="glass-header sticky top-0 z-30 no-print">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -94,37 +80,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                {editingTitle ? (
-                  <span className="inline-flex items-center gap-1">
-                    <input
-                      type="text"
-                      value={draftTitle}
-                      onChange={(e) => setDraftTitle(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && commitTitle()}
-                      autoFocus
-                      className="rounded-lg border border-sky-400 bg-white px-2 py-0.5 text-xs font-semibold text-slate-900 outline-none"
-                    />
-                    <button
-                      onClick={commitTitle}
-                      className="rounded-lg bg-emerald-500 p-1 text-white hover:bg-emerald-600"
-                      title="Save budget name"
-                    >
-                      <Check className="h-3 w-3" />
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => {
-                      setDraftTitle(budgetTitle);
-                      setEditingTitle(true);
-                    }}
-                    className="group inline-flex items-center gap-1 font-semibold text-slate-800 hover:text-sky-700"
-                    title="Click to rename this budget"
-                  >
-                    <span>{budgetTitle}</span>
-                    <PencilLine className="h-3 w-3 opacity-50 group-hover:opacity-100" />
-                  </button>
-                )}
+                <span className="font-semibold text-slate-800">{budgetTitle}</span>
                 <span className="hidden text-slate-300 sm:inline">•</span>
                 <span className="hidden truncate sm:inline">{appSubtitle}</span>
               </div>

@@ -87,6 +87,14 @@ export interface AuditLogEntry {
   message: string;
 }
 
+export interface AdminPresets {
+  sponsorshipTypes: string[];
+  officialTypes: string[];
+  venueTypes: string[];
+  entityFeeTypes: string[];
+  teamTypes: string[];
+}
+
 export interface AppState {
   appName: string;
   appSubtitle: string;
@@ -97,6 +105,7 @@ export interface AppState {
   activeTournament: TournamentType;
   incomeCategories: string[];
   expenseCategories: string[];
+  presets: AdminPresets;
   tournaments: Record<TournamentType, TournamentBudget>;
   auditLogs: AuditLogEntry[];
 }

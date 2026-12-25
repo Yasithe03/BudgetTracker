@@ -1,4 +1,5 @@
 import type {
+  AdminPresets,
   AppState,
   AuditLogEntry,
   BudgetItem,
@@ -8,6 +9,60 @@ import type {
   TournamentBudget,
   TournamentType,
 } from '../types/budget';
+
+export const ALL_21_CATEGORIES = [
+  'U09 Boys',
+  'U09 Girls',
+  'U11 Boys',
+  'U11 Girls',
+  'U13 Boys',
+  'U13 Girls',
+  'U15 Boys',
+  'U15 Girls',
+  'U17 Boys',
+  'U17 Girls',
+  'U19 Boys',
+  'U19 Girls',
+  'Open Mens',
+  'Open Womens',
+  'Open Mixed',
+  'Over 30 Mens',
+  'Over 30 Womens',
+  'Over 40 Mens',
+  'Over 40 Womens',
+  'Over 50 Mens',
+  'Over 50 Womens',
+];
+
+export const DEFAULT_ADMIN_PRESETS: AdminPresets = {
+  sponsorshipTypes: [
+    'Gold Sponsor',
+    'Silver Sponsor',
+    'Bronze Sponsor',
+    'Banner Sponsor',
+    'Certificate Sponsor',
+    'Stall Sponsor',
+    'Food Sponsor',
+  ],
+  officialTypes: [
+    'Line Judges',
+    'Umpires',
+    'Compere boy',
+    'Referee',
+    'Table Operations & Technical support',
+  ],
+  venueTypes: [
+    'Indoor Stadium',
+    'Additional Court',
+  ],
+  entityFeeTypes: [...ALL_21_CATEGORIES],
+  teamTypes: [
+    'Junior Team (U15)',
+    'School Team (U19)',
+    'Open Club Team',
+    'Veterans Team',
+  ],
+};
 
 export const DEFAULT_INCOME_CATEGORIES = [
   'Sponsorships',
@@ -254,18 +309,7 @@ export function buildDefaultPrizeSettings(
 export function createStarterItemsForTournament(type: TournamentType): BudgetItem[] {
   const stamp = Date.now();
   if (type === 'singles') {
-    const categories = [
-      'Under 09 Boys',
-      'Under 09 Girls',
-      'Under 11 Boys',
-      'Under 11 Girls',
-      'Under 13 Boys',
-      'Under 13 Girls',
-      'Under 15 Boys',
-      'Under 15 Girls',
-      'Open Mens',
-      'Open Womens',
-    ];
+    const categories = [...ALL_21_CATEGORIES];
     return [
       { id: `sg-sp-1-${stamp}`, type: 'income', category: 'Sponsorships', code: 1, description: 'Gold Sponsor', units: 0, unitPrice: 100000, total: 0, remarks: '' },
       { id: `sg-sp-2-${stamp}`, type: 'income', category: 'Sponsorships', code: 2, description: 'Banner Sponsor', units: 0, unitPrice: 10000, total: 0, remarks: '' },
@@ -276,7 +320,7 @@ export function createStarterItemsForTournament(type: TournamentType): BudgetIte
         code: idx + 1,
         description: name,
         units: 0,
-        unitPrice: idx < 4 ? 1500 : 2500,
+        unitPrice: idx < 4 ? 1500 : idx < 12 ? 2000 : idx < 15 ? 3000 : 2500,
         total: 0,
         remarks: 'Per player entry',
       })),
@@ -297,9 +341,9 @@ export function createStarterItemsForTournament(type: TournamentType): BudgetIte
   }
 
   if (type === 'team') {
-    const categories = ['Junior Team (U15)', 'School Team (U19)', 'Open Club Team', 'Veterans Team'];
+    const categories = [...DEFAULT_ADMIN_PRESETS.teamTypes];
     return [
-      { id: `tm-sp-1-${stamp}`, type: 'income', category: 'Sponsorships', code: 1, description: 'Title Sponsor', units: 0, unitPrice: 200000, total: 0, remarks: '' },
+      { id: `tm-sp-1-${stamp}`, type: 'income', category: 'Sponsorships', code: 1, description: 'Gold Sponsor', units: 0, unitPrice: 200000, total: 0, remarks: '' },
       ...categories.map((name, idx) => ({
         id: `tm-en-${idx + 1}-${stamp}`,
         type: 'income' as const,
@@ -312,7 +356,7 @@ export function createStarterItemsForTournament(type: TournamentType): BudgetIte
         remarks: 'Per team entry',
       })),
       { id: `tm-vn-1-${stamp}`, type: 'expense', category: 'Venue (Badminton Courts)', code: 1, description: 'Indoor Stadium', units: 0, unitPrice: 25000, total: 0, remarks: '' },
-      { id: `tm-of-1-${stamp}`, type: 'expense', category: 'Tournament Officials', code: 1, description: 'Referee & Umpires', units: 0, unitPrice: 5000, total: 0, remarks: '' },
+      { id: `tm-of-1-${stamp}`, type: 'expense', category: 'Tournament Officials', code: 1, description: 'Referee', units: 0, unitPrice: 5000, total: 0, remarks: '' },
       ...categories.map((name, idx) => ({
         id: `tm-gf-${idx + 1}-${stamp}`,
         type: 'expense' as const,
@@ -327,7 +371,7 @@ export function createStarterItemsForTournament(type: TournamentType): BudgetIte
     ];
   }
 
-  // doubles starter (blank template)
+  // doubles starter (all 21 categories)
   return createStarterItemsForTournament('singles').map((i) => ({
     ...i,
     id: `db-${i.id}`,
@@ -382,6 +426,13 @@ export function createInitialAppState(): AppState {
     activeTournament: 'doubles',
     incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
     expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
+    presets: {
+      sponsorshipTypes: [...DEFAULT_ADMIN_PRESETS.sponsorshipTypes],
+      officialTypes: [...DEFAULT_ADMIN_PRESETS.officialTypes],
+      venueTypes: [...DEFAULT_ADMIN_PRESETS.venueTypes],
+      entityFeeTypes: [...DEFAULT_ADMIN_PRESETS.entityFeeTypes],
+      teamTypes: [...DEFAULT_ADMIN_PRESETS.teamTypes],
+    },
     tournaments: {
       singles: createBlankTournamentBudget('singles', true, 'Singles Tournament 2026'),
       doubles: {

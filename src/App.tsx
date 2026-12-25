@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import type {
   ActiveTab,
+  AdminPresets,
   AppState,
   AuditActionType,
   BudgetItem,
@@ -12,6 +13,7 @@ import type {
   TournamentType,
 } from './types/budget';
 import {
+  DEFAULT_ADMIN_PRESETS,
   TOURNAMENT_META,
   buildDefaultPrizeSettings,
   createAuditEntry,
@@ -52,6 +54,13 @@ function loadInitialAppState(): AppState {
     ) {
       return {
         ...parsed,
+        presets: {
+          sponsorshipTypes: parsed.presets?.sponsorshipTypes ?? [...DEFAULT_ADMIN_PRESETS.sponsorshipTypes],
+          officialTypes: parsed.presets?.officialTypes ?? [...DEFAULT_ADMIN_PRESETS.officialTypes],
+          venueTypes: parsed.presets?.venueTypes ?? [...DEFAULT_ADMIN_PRESETS.venueTypes],
+          entityFeeTypes: parsed.presets?.entityFeeTypes ?? [...DEFAULT_ADMIN_PRESETS.entityFeeTypes],
+          teamTypes: parsed.presets?.teamTypes ?? [...DEFAULT_ADMIN_PRESETS.teamTypes],
+        },
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       };
     }
@@ -166,15 +175,6 @@ export function App() {
     showToast(`Switched to ${TOURNAMENT_META[t].label}`);
   };
 
-  // Rename active budget title with confirmation log
-  const handleUpdateBudgetTitle = (title: string) => {
-    updateActiveTournament(
-      (curr) => ({ ...curr, title }),
-      { action: 'update', section: 'Budget Name', message: `Renamed budget to "${title}".` }
-    );
-    showToast(`Saved new budget name: "${title}"`);
-  };
-
   // Create budget from scratch for any of the 3 tournament types
   const handleCreateNewBudget = (type: TournamentType, title: string, withStarterRows: boolean) => {
     setConfirmDialog({
@@ -214,7 +214,7 @@ export function App() {
     }));
   };
 
-  const handleAddItem = (type: ItemType, category: string) => {
+  const handleAddItem = (type: ItemType, category: string, description = 'New item') => {
     updateActiveTournament(
       (curr) => {
         const siblings = curr.items.filter((i) => i.type === type && i.category === category);
@@ -224,8 +224,8 @@ export function App() {
           type,
           category,
           code: nextCode,
-          description: 'New item',
-          units: 1,
+          description,
+          units: 0,
           unitPrice: 0,
           total: 0,
           remarks: '',
@@ -236,9 +236,9 @@ export function App() {
         else nextItems.push(newItem);
         return { ...curr, items: nextItems };
       },
-      { action: 'create', section: category, message: `Added a new ${type} item under "${category}".` }
+      { action: 'create', section: category, message: `Added "${description}" under "${category}".` }
     );
-    showToast(`Added new item under ${category}`);
+    showToast(`Added "${description}" under ${category}`);
   };
 
   const handleDeleteItem = (id: string) => {
@@ -494,33 +494,78 @@ export function App() {
     });
   };
 
-  const handleUpdateTournamentMargin = (
+  const handleUpdateTournamentConfig = (
     type: TournamentType,
-    marginPct: number,
-    defaultFee: number
+    patch: { title?: string; marginPct?: number; defaultFee?: number }
   ) => {
+    setAppState((prev) => {
+      const target = prev.tournaments[type];
+      return {
+        ...prev,
+        tournaments: {
+          ...prev.tournaments,
+          [type]: {
+            ...target,
+            title: patch.title !== undefined ? patch.title : target.title,
+            prizeSettings: {
+              ...target.prizeSettings,
+              defaultProfitMarginPct:
+                patch.marginPct !== undefined
+                  ? patch.marginPct
+                  : target.prizeSettings.defaultProfitMarginPct,
+              defaultEntryFee:
+                patch.defaultFee !== undefined
+                  ? patch.defaultFee
+                  : target.prizeSettings.defaultEntryFee,
+            },
+            lastUpdated: new Date().toISOString(),
+          },
+        },
+        auditLogs: pushLog(
+          prev,
+          'config',
+          'Tournament Settings',
+          `Updated ${TOURNAMENT_META[type].shortLabel} settings.`,
+          type
+        ),
+      };
+    });
+  };
+
+  const handleAddPreset = (listKey: keyof AdminPresets, name: string) => {
+    if (appState.presets[listKey].some((item) => item.toLowerCase() === name.toLowerCase())) {
+      showToast(`"${name}" is already in the list!`);
+      return;
+    }
     setAppState((prev) => ({
       ...prev,
-      tournaments: {
-        ...prev.tournaments,
-        [type]: {
-          ...prev.tournaments[type],
-          prizeSettings: {
-            ...prev.tournaments[type].prizeSettings,
-            defaultProfitMarginPct: marginPct,
-            defaultEntryFee: defaultFee,
-          },
-          lastUpdated: new Date().toISOString(),
-        },
+      presets: {
+        ...prev.presets,
+        [listKey]: [...prev.presets[listKey], name],
       },
-      auditLogs: pushLog(
-        prev,
-        'config',
-        'Tournament Margins',
-        `Set ${TOURNAMENT_META[type].shortLabel} default profit margin to ${marginPct}% & default fee ${defaultFee}.`,
-        type
-      ),
+      auditLogs: pushLog(prev, 'create', 'Admin Presets', `Added "${name}" to ${listKey}.`),
     }));
+    showToast(`Added "${name}"!`);
+  };
+
+  const handleRemovePreset = (listKey: keyof AdminPresets, name: string) => {
+    setConfirmDialog({
+      title: `Remove "${name}"?`,
+      message: `Remove "${name}" from the dropdown list? Existing rows in your budgets stay safe.`,
+      confirmLabel: 'Yes, Remove',
+      tone: 'danger',
+      onConfirm: () => {
+        setAppState((prev) => ({
+          ...prev,
+          presets: {
+            ...prev.presets,
+            [listKey]: prev.presets[listKey].filter((item) => item !== name),
+          },
+          auditLogs: pushLog(prev, 'delete', 'Admin Presets', `Removed "${name}" from ${listKey}.`),
+        }));
+        showToast(`Removed "${name}"`);
+      },
+    });
   };
 
   const handleAddCategory = (type: ItemType, name: string) => {
@@ -623,7 +668,6 @@ export function App() {
           unresolvedMismatches={summary.unresolvedMismatchCount}
           onSelectTournament={handleSelectTournament}
           onTabChange={setActiveTab}
-          onUpdateBudgetTitle={handleUpdateBudgetTitle}
           onOpenNewBudget={() => setNewBudgetOpen(true)}
           onOpenImport={() => setImportOpen(true)}
           onOpenReport={() => setReportOpen(true)}
@@ -644,10 +688,12 @@ export function App() {
 
           {activeTab === 'editor' && (
             <LineItemEditor
+              tournamentType={appState.activeTournament}
               items={activeTournament.items}
               currency={appState.currency}
               incomeCategories={appState.incomeCategories}
               expenseCategories={appState.expenseCategories}
+              presets={appState.presets}
               onUpdateItem={handleUpdateItem}
               onAddItem={handleAddItem}
               onDeleteItem={handleDeleteItem}
@@ -686,10 +732,12 @@ export function App() {
             <AdminPanel
               state={appState}
               onSaveBranding={handleSaveBranding}
-              onUpdateTournamentMargin={handleUpdateTournamentMargin}
+              onUpdateTournamentConfig={handleUpdateTournamentConfig}
               onOpenNewBudget={() => setNewBudgetOpen(true)}
               onAddCategory={handleAddCategory}
               onRemoveCategory={handleRemoveCategory}
+              onAddPreset={handleAddPreset}
+              onRemovePreset={handleRemovePreset}
               onClearActiveTournament={handleClearAllActive}
               onClearAuditLogs={handleClearAuditLogs}
               onResetEntireApp={handleResetEntireApp}

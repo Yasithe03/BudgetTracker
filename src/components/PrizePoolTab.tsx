@@ -11,6 +11,7 @@ import type { PrizeCategoryConfig, PrizePoolSettings, TournamentType } from '../
 import { TOURNAMENT_META, isUnder9Or11 } from '../data/seedBudget';
 import { calculatePrizeCategory } from '../utils/audit';
 import { formatCurrency } from '../utils/format';
+import { NumberInput } from './NumberInput';
 
 interface PrizePoolTabProps {
   tournamentType: TournamentType;
@@ -176,15 +177,13 @@ export const PrizePoolTab: React.FC<PrizePoolTabProps> = ({
             <span className="block text-[11px] font-bold tracking-wider text-sky-800 uppercase">
               Default Entry Fee ({currency})
             </span>
-            <input
-              type="number"
+            <NumberInput
               min={0}
-              step={100}
               value={settings.defaultEntryFee}
-              onChange={(e) =>
+              onValueChange={(val) =>
                 onChangeSettings({
                   ...settings,
-                  defaultEntryFee: Math.max(0, Number(e.target.value) || 0),
+                  defaultEntryFee: Math.max(0, val),
                 })
               }
               className="font-num mt-1.5 w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-lg font-extrabold text-blue-600 outline-none focus:border-blue-500"
@@ -203,20 +202,15 @@ export const PrizePoolTab: React.FC<PrizePoolTabProps> = ({
                 {settings.defaultProfitMarginPct}%
               </span>
             </div>
-            <input
+            <NumberInput
               id="input-default-profit-margin"
-              type="number"
               min={0}
               max={100}
-              step={1}
               value={settings.defaultProfitMarginPct}
-              onChange={(e) =>
+              onValueChange={(val) =>
                 onChangeSettings({
                   ...settings,
-                  defaultProfitMarginPct: Math.max(
-                    0,
-                    Math.min(100, Number(e.target.value) || 0)
-                  ),
+                  defaultProfitMarginPct: Math.max(0, Math.min(100, val)),
                 })
               }
               className="font-num mt-1.5 w-full rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-lg font-extrabold text-blue-600 outline-none focus:border-emerald-500"

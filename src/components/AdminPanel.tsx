@@ -6,6 +6,7 @@ import {
   FilePlus2,
   History,
   Image as ImageIcon,
+  ListChecks,
   Plus,
   RotateCcw,
   Save,
@@ -15,8 +16,15 @@ import {
   Trophy,
   Upload,
 } from 'lucide-react';
-import type { AppState, AuditActionType, ItemType, TournamentType } from '../types/budget';
+import type {
+  AdminPresets,
+  AppState,
+  AuditActionType,
+  ItemType,
+  TournamentType,
+} from '../types/budget';
 import { LOGO_PRESETS, TOURNAMENT_META } from '../data/seedBudget';
+import { NumberInput } from './NumberInput';
 
 interface AdminPanelProps {
   state: AppState;
@@ -28,10 +36,15 @@ interface AdminPanelProps {
     currency: string;
     eventDays: number;
   }) => void;
-  onUpdateTournamentMargin: (type: TournamentType, marginPct: number, defaultFee: number) => void;
+  onUpdateTournamentConfig: (
+    type: TournamentType,
+    patch: { title?: string; marginPct?: number; defaultFee?: number }
+  ) => void;
   onOpenNewBudget: () => void;
   onAddCategory: (type: ItemType, name: string) => void;
   onRemoveCategory: (type: ItemType, name: string) => void;
+  onAddPreset: (listKey: keyof AdminPresets, name: string) => void;
+  onRemovePreset: (listKey: keyof AdminPresets, name: string) => void;
   onClearActiveTournament: () => void;
   onClearAuditLogs: () => void;
   onResetEntireApp: () => void;
@@ -50,13 +63,71 @@ const ACTION_BADGE: Record<AuditActionType, string> = {
   sync: 'bg-yellow-100 text-yellow-900',
 };
 
+const PRESET_CONFIG: {
+  key: keyof AdminPresets;
+  title: string;
+  emoji: string;
+  placeholder: string;
+  badgeClass: string;
+  boxClass: string;
+  btnClass: string;
+}[] = [
+  {
+    key: 'sponsorshipTypes',
+    title: 'Sponsorship Types',
+    emoji: '🤝',
+    placeholder: 'e.g., Title Sponsor, Media Partner',
+    badgeClass: 'border-emerald-200 bg-white/90 text-slate-800',
+    boxClass: 'border-emerald-200/80 bg-emerald-50/50',
+    btnClass: 'bg-emerald-500 hover:bg-emerald-600 text-white',
+  },
+  {
+    key: 'officialTypes',
+    title: 'Tournament Officials Types',
+    emoji: '🧑‍⚖️',
+    placeholder: 'e.g., Chief Referee, Scorer',
+    badgeClass: 'border-sky-200 bg-white/90 text-slate-800',
+    boxClass: 'border-sky-200/80 bg-sky-50/50',
+    btnClass: 'bg-sky-500 hover:bg-sky-600 text-white',
+  },
+  {
+    key: 'venueTypes',
+    title: 'Venue (Badminton Courts)',
+    emoji: '🏟️',
+    placeholder: 'e.g., Practice Court, VIP Hall',
+    badgeClass: 'border-amber-200 bg-white/90 text-slate-800',
+    boxClass: 'border-amber-200/80 bg-amber-50/50',
+    btnClass: 'bg-amber-400 hover:bg-amber-500 text-slate-900',
+  },
+  {
+    key: 'entityFeeTypes',
+    title: 'Entity Fees (Categories)',
+    emoji: '📋',
+    placeholder: 'e.g., U21 Boys, Veterans Mixed',
+    badgeClass: 'border-pink-200 bg-white/90 text-slate-800',
+    boxClass: 'border-pink-200/80 bg-pink-50/50',
+    btnClass: 'bg-pink-500 hover:bg-pink-600 text-white',
+  },
+  {
+    key: 'teamTypes',
+    title: 'Teams',
+    emoji: '👥',
+    placeholder: 'e.g., Corporate Team, Mixed Club Team',
+    badgeClass: 'border-blue-200 bg-white/90 text-slate-800',
+    boxClass: 'border-blue-200/80 bg-blue-50/50',
+    btnClass: 'bg-blue-500 hover:bg-blue-600 text-white',
+  },
+];
+
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   state,
   onSaveBranding,
-  onUpdateTournamentMargin,
+  onUpdateTournamentConfig,
   onOpenNewBudget,
   onAddCategory,
   onRemoveCategory,
+  onAddPreset,
+  onRemovePreset,
   onClearActiveTournament,
   onClearAuditLogs,
   onResetEntireApp,
@@ -70,6 +141,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const [newIncomeCat, setNewIncomeCat] = useState('');
   const [newExpenseCat, setNewExpenseCat] = useState('');
+  const [presetInputs, setPresetInputs] = useState<Record<keyof AdminPresets, string>>({
+    sponsorshipTypes: '',
+    officialTypes: '',
+    venueTypes: '',
+    entityFeeTypes: '',
+    teamTypes: '',
+  });
   const [logPage, setLogPage] = useState(1);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -95,7 +173,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Row 1: App Branding + Tournament Profit Margins */}
+      {/* Row 1: App Branding + Tournament Config */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Branding & Logo Config */}
         <div className="glass-card rounded-3xl p-5 lg:col-span-6">
@@ -146,13 +224,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <label className="block">
                 <span className="text-[11px] font-bold text-slate-700">Tournament Days</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={30}
                   value={eventDays}
-                  onChange={(e) => setEventDays(Math.max(1, Number(e.target.value) || 1))}
-                  className="mt-1 w-full rounded-xl border border-white/90 bg-white/80 px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-sky-400 focus:bg-white"
+                  onValueChange={(val) => setEventDays(Math.max(1, val))}
+                  className="font-num mt-1 w-full rounded-xl border border-white/90 bg-white/80 px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-sky-400 focus:bg-white"
                 />
               </label>
             </div>
@@ -229,7 +306,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         </div>
 
-        {/* Three Tournaments Config */}
+        {/* Three Tournaments Config (includes Budget Names!) */}
         <div className="glass-card rounded-3xl p-5 lg:col-span-6">
           <div className="mb-4 flex items-center justify-between border-b border-white/80 pb-3">
             <div className="flex items-center gap-2.5">
@@ -238,10 +315,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </span>
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  Tournament Profit Margins (3 Types)
+                  Tournament Names &amp; Profit Margins
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Set separate default profit % &amp; entry fees for Singles, Doubles &amp; Team
+                  Rename each budget and set its default profit % &amp; entry fee
                 </p>
               </div>
             </div>
@@ -278,37 +355,39 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </span>
                   </div>
 
-                  <div className="mt-2.5 grid grid-cols-2 gap-3">
-                    <label className="text-[11px] font-semibold text-slate-700">
-                      Default Profit Margin %
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <label className="text-[11px] font-semibold text-slate-700 sm:col-span-1">
+                      Budget Name
                       <input
-                        type="number"
+                        type="text"
+                        value={tb.title}
+                        onChange={(e) =>
+                          onUpdateTournamentConfig(t, { title: e.target.value })
+                        }
+                        className="mt-1 w-full rounded-xl border border-white bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 outline-none focus:border-sky-400"
+                      />
+                    </label>
+                    <label className="text-[11px] font-semibold text-slate-700">
+                      Profit Margin %
+                      <NumberInput
                         min={0}
                         max={100}
                         value={tb.prizeSettings.defaultProfitMarginPct}
-                        onChange={(e) =>
-                          onUpdateTournamentMargin(
-                            t,
-                            Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                            tb.prizeSettings.defaultEntryFee
-                          )
+                        onValueChange={(val) =>
+                          onUpdateTournamentConfig(t, {
+                            marginPct: Math.max(0, Math.min(100, val)),
+                          })
                         }
                         className="font-num mt-1 w-full rounded-xl border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-bold text-blue-600 outline-none focus:border-emerald-400"
                       />
                     </label>
                     <label className="text-[11px] font-semibold text-slate-700">
-                      Default Entry Fee ({state.currency})
-                      <input
-                        type="number"
+                      Entry Fee ({state.currency})
+                      <NumberInput
                         min={0}
-                        step={100}
                         value={tb.prizeSettings.defaultEntryFee}
-                        onChange={(e) =>
-                          onUpdateTournamentMargin(
-                            t,
-                            tb.prizeSettings.defaultProfitMarginPct,
-                            Math.max(0, Number(e.target.value) || 0)
-                          )
+                        onValueChange={(val) =>
+                          onUpdateTournamentConfig(t, { defaultFee: Math.max(0, val) })
                         }
                         className="font-num mt-1 w-full rounded-xl border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-bold text-blue-600 outline-none focus:border-sky-400"
                       />
@@ -321,7 +400,86 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Add / Remove Income & Expense Categories */}
+      {/* Row 2: 5 Configurable Dropdown Preset Lists (Sponsorships, Officials, Venue, Entity Fees, Teams) */}
+      <div className="glass-card rounded-3xl p-5">
+        <div className="mb-4 flex items-center gap-2.5 border-b border-white/80 pb-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-400 to-yellow-300 text-slate-900 shadow-xs">
+            <ListChecks className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900">
+              Dropdown Item Types (Used when adding rows in Money In / Out)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Add or remove Sponsorship types, Tournament Officials, Venues, Entity Fee categories, and Teams
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {PRESET_CONFIG.map((cfg) => {
+            const list = state.presets[cfg.key] ?? [];
+            const val = presetInputs[cfg.key] ?? '';
+            const handleAdd = () => {
+              const trimmed = val.trim();
+              if (!trimmed) return;
+              onAddPreset(cfg.key, trimmed);
+              setPresetInputs((prev) => ({ ...prev, [cfg.key]: '' }));
+            };
+            return (
+              <div
+                key={cfg.key}
+                className={`rounded-2xl border p-4 ${cfg.boxClass} ${
+                  cfg.key === 'entityFeeTypes' ? 'md:col-span-2' : ''
+                }`}
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold tracking-wider text-slate-800 uppercase">
+                    {cfg.emoji} {cfg.title} ({list.length})
+                  </h3>
+                </div>
+                <div className="mb-3 flex gap-2">
+                  <input
+                    type="text"
+                    value={val}
+                    onChange={(e) =>
+                      setPresetInputs((prev) => ({ ...prev, [cfg.key]: e.target.value }))
+                    }
+                    onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+                    placeholder={cfg.placeholder}
+                    className="flex-1 rounded-xl border border-white bg-white/90 px-3 py-1.5 text-xs font-medium outline-none focus:border-sky-400"
+                  />
+                  <button
+                    onClick={handleAdd}
+                    className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition ${cfg.btnClass}`}
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add
+                  </button>
+                </div>
+                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                  {list.map((name) => (
+                    <span
+                      key={name}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${cfg.badgeClass}`}
+                    >
+                      <span>{name}</span>
+                      <button
+                        onClick={() => onRemovePreset(cfg.key, name)}
+                        title={`Remove ${name}`}
+                        className="rounded-full p-0.5 text-slate-400 hover:bg-pink-100 hover:text-pink-600"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Row 3: Add / Remove Income & Expense Sections */}
       <div className="glass-card rounded-3xl p-5">
         <div className="mb-4 flex items-center gap-2.5 border-b border-white/80 pb-3">
           <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-yellow-300 text-slate-900 shadow-xs">
@@ -329,19 +487,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </span>
           <div>
             <h2 className="text-sm font-extrabold text-slate-900">
-              Manage Income &amp; Expense Types (Sections)
+              Manage Income &amp; Expense Sections
             </h2>
             <p className="text-xs text-slate-500">
-              Add new sections or remove ones you don&apos;t need
+              Add new top-level Money In or Money Out sections or remove ones you don&apos;t need
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {/* Income Categories */}
           <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4">
             <h3 className="mb-2 text-xs font-extrabold tracking-wider text-emerald-800 uppercase">
-              💚 Money In (Income Types)
+              💚 Money In (Income Sections)
             </h3>
             <div className="mb-3 flex gap-2">
               <input
@@ -388,10 +545,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </div>
 
-          {/* Expense Categories */}
           <div className="rounded-2xl border border-pink-200/80 bg-pink-50/50 p-4">
             <h3 className="mb-2 text-xs font-extrabold tracking-wider text-pink-800 uppercase">
-              🩷 Money Out (Expense Types)
+              🩷 Money Out (Expense Sections)
             </h3>
             <div className="mb-3 flex gap-2">
               <input
@@ -440,7 +596,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       </div>
 
-      {/* Row 3: Audit Logs with Pagination (Top 10 Visible) */}
+      {/* Row 4: Audit Logs with Pagination (Top 10 Visible) */}
       <div className="glass-card overflow-hidden rounded-3xl">
         <div className="flex flex-col gap-2 border-b border-white/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
@@ -512,7 +668,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         )}
 
-        {/* Pagination Footer */}
         <div className="flex items-center justify-between border-t border-white/80 bg-white/40 px-5 py-3 text-xs">
           <span className="font-medium text-slate-600">
             Page <strong>{safePage}</strong> of <strong>{totalPages}</strong> (showing up to 10 per page)
@@ -538,7 +693,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       </div>
 
-      {/* Row 4: Danger / Clear Data Zone */}
+      {/* Row 5: Danger / Clear Data Zone */}
       <div className="glass-card flex flex-col gap-3 rounded-3xl border-pink-200/70 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 className="text-sm font-extrabold text-pink-800">Reset or Clear Data</h3>
